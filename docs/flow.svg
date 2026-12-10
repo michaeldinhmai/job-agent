@@ -35,13 +35,13 @@
   <line x1="340" y1="116" x2="340" y2="130" class="wire" marker-end="url(#arr)"/>
 
   <rect x="160" y="132" width="360" height="50" rx="4" class="box-auto"/>
-  <text x="340" y="153" text-anchor="middle" class="t-auto">ingest 15 job sources</text>
-  <text x="340" y="171" text-anchor="middle" class="s-auto">RSS · Greenhouse · Ashby APIs</text>
+  <text x="340" y="153" text-anchor="middle" class="t-auto">ingest your job sources</text>
+  <text x="340" y="171" text-anchor="middle" class="s-auto">ATS APIs · RSS · job feeds</text>
   <line x1="340" y1="182" x2="340" y2="196" class="wire" marker-end="url(#arr)"/>
 
   <rect x="160" y="198" width="360" height="50" rx="4" class="box-auto"/>
   <text x="340" y="219" text-anchor="middle" class="t-auto">score and rank new listings</text>
-  <text x="340" y="237" text-anchor="middle" class="s-auto">US-only · big tech excluded</text>
+  <text x="340" y="237" text-anchor="middle" class="s-auto">by your titles, keywords, location</text>
   <line x1="340" y1="248" x2="340" y2="262" class="wire" marker-end="url(#arr)"/>
 
   <rect x="160" y="264" width="360" height="50" rx="4" class="box-auto"/>
