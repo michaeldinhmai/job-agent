@@ -766,6 +766,7 @@ async function loadSettings() {
     `<span id="settings-output" class="action-output"></span></div>`;
   loadSuggestions();
   loadBoardFinder();
+  loadResumeUpload();
   return s;
 }
 
@@ -797,6 +798,32 @@ async function loadSuggestions() {
     btn.disabled = true;
     btn.textContent = "Added — save to keep";
   }));
+}
+
+// Resume upload: saves the .docx inside job-agent's resume/ folder and fills
+// in the path field, so Tailor, Apply and AI match all work from it.
+function loadResumeUpload() {
+  const i = settingsFields.findIndex(f => f.file === "profile" && f.path === "resume_path");
+  if (i < 0) return;
+  const pathInput = document.getElementById(`setting-${i}`);
+  pathInput.insertAdjacentHTML("beforebegin", `
+    <div class="resume-upload">
+      <input id="resume-file" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+      <span id="resume-upload-status" class="action-output"></span>
+    </div>`);
+  document.getElementById("resume-file").addEventListener("change", async e => {
+    const file = e.target.files[0];
+    const status = document.getElementById("resume-upload-status");
+    if (!file) return;
+    status.textContent = "Uploading…";
+    const body = new FormData();
+    body.append("file", file);
+    const res = await fetch("/api/resume", { method: "POST", body });
+    const data = await res.json();
+    if (!res.ok) { status.textContent = data.error; e.target.value = ""; return; }
+    pathInput.value = data.resume_path;
+    status.textContent = `Saved ${data.filename} (${data.words} words). Tailor, Apply and AI match will use it.`;
+  });
 }
 
 // Find a company's job board: the server probes the supported ATS APIs for
