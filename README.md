@@ -4,217 +4,263 @@
 [![CodeQL](https://github.com/michaeldinhmai/job-agent/actions/workflows/codeql.yml/badge.svg)](https://github.com/michaeldinhmai/job-agent/actions/workflows/codeql.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Eleven job-source integrations normalized into one schema, with a human in
-the loop before anything goes out.**
+**A local job-search assistant: it finds listings across a dozen job boards,
+ranks them against what you're looking for, tracks your applications, and
+pre-fills the forms. You review and submit every application yourself.**
 
-Discovery pulls from eight ATS APIs — Greenhouse, Lever, Ashby, Workday,
-SmartRecruiters, Recruitee, Workable and Comeet — plus RSS feeds, RemoteOK
-and Himalayas. Every response is normalized into one record shape
-(`title, department, location, remote, salary, posted_at, apply_url, …`),
-ranked against rules you define, and used to tailor a resume per listing and
-pre-fill the application form. Four of those platforms (Greenhouse, Ashby,
-Workday, iCIMS) also have browser adapters for the apply step.
+It works for any field. You tell it the titles, keywords, locations and
+companies you care about, and it pulls listings from eight applicant-tracking
+systems (Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Recruitee,
+Workable, Comeet) plus RSS feeds, RemoteOK and Himalayas. Each listing is
+normalized into one shape (title, company, location, remote, salary, posted
+date, apply link), scored with an explanation, and shown in a local
+dashboard.
 
-**A human reviews and submits every application.** That boundary is
-deliberate design, not a missing feature — an application goes out under a
-real name.
+Everything runs on your computer. Your search settings, contact details,
+resume and job history stay in local files that are never committed.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.png">
-  <img alt="job-agent dashboard: ranked matches showing match score, parsed salary, normalized location, status and source ATS for each listing" src="docs/dashboard-light.png">
+  <img alt="job-agent dashboard: ranked listings with match score, company, location, parsed salary, status and source job board" src="docs/dashboard-light.png">
 </picture>
 
-The local dashboard: every listing ranked and explainable, salary parsed out
-of the description text, location normalized across sources, and the
-originating ATS shown per row. Everything specific to *you* — search targets,
-resume content, contact info — lives in gitignored local files
-(see [Configuration](#configuration)); the code and `.example.json` templates
-are the reusable part.
-
-![Pipeline flow: automated steps in teal, manual steps in purple](docs/flow.svg)
-
-Teal = automated · purple = manual (open [docs/flow.svg](docs/flow.svg) in any
-browser if your editor doesn't preview images). The purple boxes are
-deliberate design, not gaps: an application goes out under a real name, so a
-human reads every one before it does.
+*Screenshots use fictional demo data.*
 
 ## Quickstart
 
+You need Python 3.11 or newer.
+
 ```bash
-python -m venv .venv && .venv\Scripts\activate
-pip install -r requirements.txt && playwright install chromium
-
-# Set up your own local config — these three files are gitignored and never pushed.
-cp config.example.json config.json       # your search targets, keywords, sources
-cp profile.example.json profile.json     # your name/contact/resume path
-cp variants.example.json variants.json   # your resume's tailoring building blocks
-# Edit all three (see Configuration below), then:
-
-python -m jobagent ingest          # pull all sources into jobs.db
-python -m jobagent list            # ranked matches
-python -m jobagent apply 533       # pre-fill an application (you submit)
-python -m jobagent.webapp          # local dashboard at http://127.0.0.1:5151
+git clone https://github.com/michaeldinhmai/job-agent.git
+cd job-agent
+python -m venv .venv
+.venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+playwright install chromium       # only needed for pre-filling applications
+python run_ui.py
 ```
 
-## Daily workflow
+Open <http://127.0.0.1:5151>. On the first run the dashboard opens on the
+**Settings** tab with a welcome banner:
 
-1. The **"job-agent daily digest"** scheduled task (8:00 AM) ingests all
-   sources, auto-tailors a resume for each new match, and writes
-   `reports/digest-YYYY-MM-DD.md` with ready-to-run commands.
-2. Pick ids from the digest (or `python -m jobagent list`).
-3. `python -m jobagent queue 533 914 223` — one browser window; each form
-   arrives pre-filled, you finish the flagged items, pass the reCAPTCHA, and
-   click Submit. The next form loads automatically.
-4. Submissions are detected and marked `applied` in the DB — no bookkeeping.
+1. **Search:** enter the job titles you want (one per line). Optionally add
+   keyword weights, words that should reject a listing, and companies to hide.
+2. **Location:** US-only or not, whether to keep listings with no location,
+   and optional local cities (only remote jobs or jobs in those cities are kept).
+3. **Sources:** type a company name into **Find a company's job board** and
+   click **Add** on what it finds, or paste board names directly. RemoteOK is
+   one checkbox away if you want a broad feed.
+4. **Profile** and **Application answers:** your name, email, phone, LinkedIn,
+   resume path and standard yes/no answers. These are used to pre-fill forms.
+5. Click **Save settings**, then **Ingest** in the top bar to pull your first
+   listings.
 
-## Command reference
+You can come back to Settings any time. When you change search rules, click
+**Rescore** to re-rank listings you already have.
 
-All via `python -m jobagent <command>`:
+## Using the dashboard
+
+| Tab | What it's for |
+|---|---|
+| **Jobs** | Every listing, ranked. Filter by status, company, state, source, minimum score or search text. Change a status inline, click a row for full detail, add a listing by hand, export to CSV. |
+| **Pipeline** | A board of everything you're pursuing: shortlist, applied, interviewing, offer, rejected. Drag a card to move it. Applications with no update 14 days after you applied are flagged **Follow up**. |
+| **Contacts** | People you've reached out to: company, channel, date, outcome and follow-up notes, optionally linked to a listing. |
+| **Settings** | Your search rules, sources, profile and application answers (see Quickstart). |
+
+<img alt="Pipeline board with shortlist, applied, interviewing, offer and rejected columns; one applied card is flagged for a follow-up" src="docs/pipeline.png">
+
+### It learns from how you triage
+
+As you shortlist, apply to and ignore listings, the **Keyword weights** box
+in Settings starts suggesting changes, for example demoting a word that only
+ever shows up in listings you ignored, or boosting one that keeps appearing in
+the ones you kept. Click **Apply** to add a suggestion to the form, then
+**Save**. Nothing changes until you save. Employer rejections don't count as
+feedback; only what *you* ignore does.
+
+### Finding job boards
+
+Most companies post jobs through an applicant-tracking system, and job-agent
+reads each company's board directly. **Find a company's job board** checks
+Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee and Workable for a board
+matching the name you type and lists the ones with open jobs. Companies on
+Workday or Comeet need a few details from their careers page instead; see the
+comments in [config.example.json](config.example.json).
+
+<img alt="Settings tab on first run: welcome banner and the Search section with target titles, excluded titles and keyword weights" src="docs/settings.png">
+
+## Applying
+
+Pick a listing and let job-agent fill in the form:
+
+```bash
+python -m jobagent apply 42           # one listing (id from the dashboard or `list`)
+python -m jobagent queue 42 57 63     # several, one after another in one browser window
+```
+
+A real browser window opens with the form pre-filled from your profile and,
+if you set it up, a resume tailored to that listing. Fields it couldn't fill
+confidently are reported as `NEEDS YOU`. You finish those, pass any CAPTCHA,
+and click Submit yourself. When the confirmation page appears, the listing is
+marked `applied` automatically.
+
+| Job board | Sign-in needed | Status |
+|---|---|---|
+| Greenhouse | no | works |
+| Ashby | no | works |
+| Workday | your account per company | parked |
+| iCIMS | your account per company | experimental: expect to fill more yourself |
+
+For Workday and iCIMS, run `python -m jobagent.workday login <url>` (or
+`jobagent.icims`). A browser opens, **you** sign in, close the window, and only
+the session cookie is saved, in the git-ignored `auth/` folder.
+
+## Daily automation
+
+Turn on the schedule from the dashboard's top bar (**Turn on**), or with
+`python -m jobagent schedule on`. Every morning at 8:00 it runs `digest`,
+which:
+
+1. ingests all your sources,
+2. tailors a resume for each new match (if `variants.json` is set up),
+3. writes `reports/digest-YYYY-MM-DD.md` listing the new matches with
+   ready-to-run `apply` commands.
+
+The schedule uses Windows Task Scheduler (`digest.bat`). On macOS or Linux,
+run `python -m jobagent digest` from cron instead.
+
+## Resume tools
+
+- **Gap report:** the **Tailor** button on a listing (or
+  `python -m jobagent tailor <id>`) compares the job description with your
+  resume and shows which of its terms your resume already demonstrates and
+  which it doesn't. It's a reading aid for rewording real experience, not a
+  keyword stuffer.
+- **Auto-tailored copies:** copy `variants.example.json` to `variants.json`
+  and describe your resume's competency lines plus any alternative summary
+  sentences you approve. For each listing, job-agent picks the closest
+  domain, reorders your competency lines to lead with what that posting cares
+  about, and optionally swaps in your approved summary sentence. The result is
+  saved as `resume/tailored/<id>_<company>.docx` and attached when you apply.
+  **It never writes new wording.** Every word comes from your base resume or
+  a sentence you approved, and a test enforces that. Tailored copies are
+  deleted after 30 days, except the ones you applied with.
+
+## Command line
+
+Everything in the dashboard is also available as `python -m jobagent <command>`:
 
 | Command | What it does |
 |---|---|
-| `ingest [--source X]` | Fetch listings from configured sources into `jobs.db` |
-| `digest` | Ingest + auto-tailor new matches + write the daily report (used by the scheduled task) |
-| `schedule on\|off\|status` | The automation switch: enable/disable the 8 AM task, or see next/last run |
-| `list [--min-score N] [--status S]` | Ranked matches, each with a `why:` score explanation |
-| `show <id>` / `open <id>` | Full listing detail / open in browser |
-| `apply <id-or-url>` | Pre-fill one application (auto-routes to the right ATS adapter) |
-| `queue <ids...>` | Chain applications; mixed ATSes group automatically |
-| `mark <id> <status>` | new / shortlist / applied / ignored / rejected |
-| `tailor <id>` | Gap-report: which JD terms your resume shows / misses |
-| `rescore` | Re-apply config.json rules without re-fetching |
-| `export [--out f.csv]` | Dump matches to CSV |
-| `find-hm <id>` | Build hiring-manager search templates (Google X-ray, LinkedIn) for one listing |
-| `delete <id>` | Permanently delete a listing (`-y` to skip confirmation) |
-| `contact add\|list\|show\|update\|delete` | Track networking contacts — separate from the applied/rejected lifecycle on `jobs` |
+| `ingest [--source X]` | Fetch listings from your sources |
+| `digest` | Ingest, tailor new matches, write the daily report |
+| `schedule on\|off\|status` | Turn the 8:00 daily digest on or off, or check it |
+| `list [--min-score N] [--status S]` | Ranked listings, each with a `why:` line explaining the score |
+| `show <id>` / `open <id>` | Full detail / open the posting in your browser |
+| `apply <id-or-url>` / `queue <ids...>` | Pre-fill one or several applications |
+| `mark <id> <status>` | new, shortlist, applied, interviewing, offer, ignored, rejected |
+| `tailor <id>` | Resume gap report for one listing |
+| `rescore` | Re-apply your search rules without re-fetching |
+| `export [--out f.csv]` | Export listings to CSV |
+| `find-hm <id>` / `set-hm <id> <name>` | Build search queries for finding the hiring manager / record who it is |
+| `delete <id>` | Permanently delete a listing (`-y` skips the prompt) |
+| `contact add\|list\|show\|update\|delete` | Manage networking contacts |
 
-Adapter-specific (login flows, experimental ATSes):
-`python -m jobagent.workday login <url>` · `python -m jobagent.icims login <url>`
-· `python -m jobagent.autotailor generate <id> | batch | purge`
+Resume tailoring directly: `python -m jobagent.autotailor generate <id> | batch | purge`.
 
-## Configuration
+## Configuration files
 
-Three files, all in the repo root, all gitignored (your copies stay local —
-only the `.example.json` templates are tracked):
+The Settings tab writes these for you. They live in the project folder and
+are git-ignored, so your copies never get committed:
 
-- **config.json** (from [config.example.json](config.example.json)) — what to
-  search for: title include/exclude lists, weighted keywords (negative
-  weights demote, e.g. `"senior": -3`), company excludes, US-only location
-  policy, sources (RSS feeds + Greenhouse/Lever/Ashby/Workday/SmartRecruiters/
-  Recruitee/Workable boards), and
-  two optional sections — `role_families` (career-track taxonomy for the
-  `find-hm` search-keyword picker) and `resume_analysis.vocab` (field-specific
-  terms the tailor gap-report flags even on a single mention). Both fall back
-  to a packaged presales/technical-account-management default if omitted —
-  see `DEFAULT_ROLE_FAMILIES` in `jobagent/cli.py` and `DEFAULT_VOCAB` in
-  `jobagent/resume.py`. Comments in the file explain each knob. After
-  editing: `python -m jobagent rescore`.
-- **profile.json** (from [profile.example.json](profile.example.json)) —
-  your standard application answers: name, contact, LinkedIn, work
-  authorization, sponsorship, base resume path. **Never passwords** — logins
-  happen in a real browser, only session cookies persist (`auth/`,
-  git-ignored).
-- **variants.json** (from [variants.example.json](variants.example.json)) —
-  approved building blocks for the auto-tailor. Nothing goes on a generated
-  resume that isn't in your base resume or approved here.
+- **config.json**: search rules and sources. Settings covers the common
+  fields. A few advanced ones are edited in the file, with comments in
+  [config.example.json](config.example.json) explaining each: Workday,
+  Comeet and RSS sources, the Himalayas and Torre feeds, a second title tier
+  that needs a technical keyword to count, `role_families` (department
+  keywords for `find-hm`) and `resume_analysis.vocab` (terms the gap report
+  always flags). Saving from Settings leaves these advanced fields untouched.
+- **profile.json**: contact details and standard application answers.
+  **Never passwords.**
+- **variants.json**: approved building blocks for tailored resumes (see
+  Resume tools). Edited by hand.
 
-### Scoring model (matcher.py)
+### How scoring works
 
-Title hit +10 · US location +3 · keyword in title = full weight · keyword in
-description = +1 capped at +4 (so keyword-stuffed postings can't dominate) ·
-word-boundary matching ("intern" doesn't reject "International Solutions
-Engineer") · rejects are explained (`excluded title:`, `not US:`, ...).
+A title match is worth +10 and a location match +3. Each keyword weight
+applies in full when the word is in the title; a keyword in the description
+adds +1, capped at +4 total so keyword-stuffed postings can't dominate.
+Negative weights demote without rejecting. Matching is whole-word, so "intern"
+doesn't reject "International". Rejected listings say why (`excluded title:`,
+`not US:`, ...), and listings you've shortlisted or applied to are never hidden
+by the score filter.
 
-### US-only classifier (locations.py)
+## Safety design
 
-Positive-signal-first: state names, `, XX` abbreviations, bare US cities,
-accent-folded foreign cities. "Remote - US and Canada" stays; "Remote -
-United Kingdom" goes; "Remote or Hybrid" is unknown (kept by default —
-`unknown_ok` in config). Run `python test_locations.py` after touching it.
+These are deliberate choices, not missing features:
 
-## Auto-tailored resumes (autotailor.py)
+- **No auto-submit.** Applications go out under your real name, so you read
+  and submit every one. The submit click, CAPTCHAs and attestation questions
+  always stay manual.
+- **No stored passwords.** Only browser session cookies, git-ignored.
+- **No invented resume content.** Tailoring only rearranges what you wrote
+  and approved.
+- **No LinkedIn automation.** It breaks LinkedIn's terms and risks your
+  account. Sources are public job-board APIs and feeds only.
+- **Local only.** The dashboard listens on 127.0.0.1, rejects cross-site
+  requests that change data, and your data never leaves your computer except
+  as requests to the job boards themselves.
 
-For each new match the digest classifies the JD into a domain — security /
-observability / data / ai / devtools — and produces
-`resume/tailored/<id>_<company>.docx` with CORE COMPETENCIES reordered to
-lead with what that JD cares about. The path is recorded on the listing and
-adapters attach it automatically (`--resume` overrides).
+## Development
 
-- **Assembly, not authorship**: the tailor only rearranges base-resume
-  content and inserts variants.json blocks you've approved. If you're using
-  an AI assistant to help draft new wording, review and approve it yourself
-  before it enters the pool — the tool never invents claims on its own.
-- **Retention**: 30 days, purged by the digest — except resumes for
-  `applied` listings, kept forever as the record of what was sent.
+```bash
+python test_matcher.py      # scoring rules
+python test_locations.py    # location parsing
+python test_salary.py       # salary parsing
+python test_sources.py      # every job-board adapter, against recorded responses
+python test_cli.py          # commands, ingest, rescore
+python test_security.py     # CSRF, SQL injection, loopback-only
+python test_settings.py     # Settings tab API
+python test_features.py     # pipeline board, keyword suggestions, board finder
+python test_webapp.py       # dashboard API: jobs, contacts, export, actions
+python test_autotailor.py   # resume tailoring never invents text; gap report
+node test_xss.js            # dashboard XSS guards
+```
 
-## ATS adapters
-
-Shared machinery lives in [applyflow.py](jobagent/applyflow.py); each adapter
-contributes only its ATS-specific parts (form discovery, field ids, quirks).
-All adapters share the same contract:
-
-> Fill what maps confidently, report everything (`NEEDS YOU` = yours),
-> never touch EEO/demographic questions, and **never click Submit**. After
-> you submit, the confirmation page is detected and the listing marked
-> applied — detection only; a confirmation can only exist because you
-> clicked.
-
-| Adapter | Login | Status | Quirks handled |
-|---|---|---|---|
-| [greenhouse.py](jobagent/greenhouse.py) | none | verified live | hosted page vs `/embed/job_app` fallback (Axonius/Cribl disable hosting); React hydration wiping filled fields (read-back + re-fill); country name differences (prefix fallback) |
-| [ashby.py](jobagent/ashby.py) | none | verified live | yes/no questions are hidden checkboxes driven by sibling Yes/No buttons — an explicit "No" is clicked, never left blank; custom dropdowns reported |
-| [workday.py](jobagent/workday.py) | per-tenant account | parked | `data-automation-id` selectors; `total` only on first page of CXS API |
-| [icims.py](jobagent/icims.py) | per-portal account | experimental | nested `icims_content_iframe`; tenant-customized wizards — expect to finish more fields yourself; report misses so it learns |
-
-Login flows (Workday/iCIMS): `python -m jobagent.<ats> login <url>` opens a
-real browser, **you** sign in, close the window, and only cookies are saved.
-
-## Safety design (deliberate, not TODO)
-
-- **No auto-submit.** Applications go out under your real name; a human reads
-  every one. The submit click, the reCAPTCHA, and attestation questions
-  (residence, conflicts of interest) are permanently manual.
-- **No stored passwords.** Browser-session cookies only, git-ignored.
-- **No resume fabrication.** Tailoring surfaces real experience in the JD's
-  vocabulary; missing skills are interview prep, not padding.
-- **No LinkedIn automation.** ToS ban + account risk; sources are public
-  feeds and job-board APIs only.
-
-## Project layout
+The tests use temporary databases, fixture configs and recorded API
+responses. They never touch your `jobs.db` or config files and need no
+network. CI runs all of them on every push, plus CodeQL and a dependency
+audit.
 
 ```
 jobagent/
-  cli.py         commands + ATS routing        db.py       SQLite storage
-  sources.py     RSS/Greenhouse/Lever/Ashby/   matcher.py  scoring rules
-                 Workday/SmartRecruiters/      locations.py US classifier
-                 Recruitee/Workable fetchers   salary.py   JD salary parser
-  applyflow.py   shared apply machinery        resume.py   docx read + gap report
-  greenhouse.py  ashby.py  workday.py  icims.py             autotailor.py
-config.example.json  profile.example.json  variants.example.json  digest.bat
-test_matcher.py  test_locations.py            (run after rule changes)
-test_salary.py   test_sources.py              (parser; 11 adapters, offline)
-test_cli.py      test_security.py test_xss.js (CLI; CSRF/SQL; XSS guards)
-tests/fixtures/                               (recorded API responses)
-.github/workflows/                            (CI + CodeQL, run on every push)
-config.json  profile.json  variants.json      (your local copies, git-ignored)
-jobs.db  reports/  logs/  resume/  auth/       (local artifacts, git-ignored)
-TODO.md  docs/outreach-playbook.md             (your own notes, git-ignored)
+  webapp.py      dashboard API + settings      static/      dashboard UI
+  cli.py         commands                      db.py        SQLite storage
+  sources.py     job-board fetchers + finder   matcher.py   scoring + suggestions
+  locations.py   location parsing              salary.py    salary parsing
+  resume.py      gap report                    autotailor.py tailored resumes
+  applyflow.py   shared form-filling           greenhouse.py ashby.py workday.py icims.py
+config.example.json  profile.example.json  variants.example.json   templates
+test_*.py  tests/fixtures/                                          tests
 ```
 
 ## Troubleshooting
 
-- **A source 404s**: the company moved ATS (Ramp/Plaid left Lever;
-  Confluent/HashiCorp left Greenhouse). Remove or re-probe the slug.
-- **Ranking looks wrong**: read the `why:` line — it names the rule. Tune
-  config.json, `rescore`, repeat.
-- **Form fill misses fields**: run with `--headless --screenshot s.png` to
-  see what happened without opening a window; add label needles to the
-  adapter's QUESTION_RULES.
-- **Scheduled task**: `schtasks /query /tn "job-agent daily digest"`; output
-  logs to `logs/digest.log`. Runs only while logged in; missed days catch up.
+- **`ModuleNotFoundError: No module named 'flask'`**: you're running a
+  Python outside the project's virtual environment. Activate it first
+  (`.venv\Scripts\activate`) or run `.venv\Scripts\python run_ui.py`.
+- **A source fails during ingest**: the company probably moved to a different
+  job board. Use **Find a company's job board** again and replace the old
+  entry. One failing source never stops the others.
+- **The ranking looks wrong**: open the listing and read why it scored the
+  way it did, adjust your keyword weights in Settings, then **Rescore**.
+- **A form field isn't filled**: run `apply` with
+  `--headless --screenshot s.png` to see what happened without opening a
+  window.
+- **The schedule didn't run**: it only runs while you're logged in to
+  Windows; check with `python -m jobagent schedule status` and
+  `logs/digest.log`.
 
 ## License
 
-[MIT](LICENSE) — use it, fork it, change it. Your own config, profile, and
-notes stay yours: they're git-ignored, and only the `.example.json` templates
-are tracked here.
+[MIT](LICENSE). Use it, fork it, change it.

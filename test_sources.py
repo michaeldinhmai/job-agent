@@ -382,6 +382,43 @@ def _common_schema():
         assert ks == first, f"{name} diverges: {ks ^ first}"
 
 
+
+# ---------- fetch_all (the loop every ingest goes through) ----------
+
+@check("fetch_all runs every configured source, survives one failing, honours `only`")
+def _fetch_all():
+    def board(slug, urls):
+        return [{"url": u, "title": f"{slug} role", "company": slug} for u in urls]
+
+    def fake_greenhouse(client, b):
+        if b == "dead":
+            raise httpx.ConnectError("board gone")
+        return board(b, ["https://x.test/gh/1", ""])  # a url-less row is dropped
+
+    fakes = {"fetch_greenhouse": fake_greenhouse,
+             "fetch_lever": lambda c, x: board(x, ["https://x.test/lv/1"]),
+             "fetch_remoteok": lambda c: board("remoteok", ["https://x.test/ro/1"])}
+    real = {name: getattr(sources, name) for name in fakes}
+    for name, fn in fakes.items():
+        setattr(sources, name, fn)
+    try:
+        config = {"sources": {"greenhouse": ["dead", "acme"], "lever": ["globex"],
+                              "remoteok": True}}
+        results = {label: (jobs, err) for label, jobs, err in sources.fetch_all(config)}
+        only = [label for label, _, _ in sources.fetch_all(config, only="lever")]
+    finally:
+        for name, fn in real.items():
+            setattr(sources, name, fn)
+
+    assert list(results) == ["greenhouse:dead", "greenhouse:acme", "lever:globex",
+                             "remoteok"], list(results)
+    jobs, err = results["greenhouse:dead"]
+    assert jobs == [] and isinstance(err, httpx.ConnectError), "a dead board must not stop the run"
+    assert [j["url"] for j in results["greenhouse:acme"][0]] == ["https://x.test/gh/1"]
+    assert results["lever:globex"][1] is None
+    assert only == ["lever:globex"], only
+    assert list(sources.fetch_all({"sources": {}})) == [], "no sources configured, nothing runs"
+
 def main() -> int:
     failures = 0
     for name, fn in CHECKS:

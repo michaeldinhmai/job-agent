@@ -644,3 +644,76 @@ def fetch_all(config: dict, only: str | None = None):
                 yield label, [j for j in fn(client) if j["url"]], None
             except Exception as exc:  # a dead board shouldn't kill the run
                 yield label, [], exc
+
+
+# ---------- board finder: company name -> ATS board slugs ----------
+
+# One cheap listing call per ATS; the lambda counts open jobs in the response.
+# A board only counts as found with at least one open job: SmartRecruiters
+# answers 200 with totalFound=0 for any made-up slug, so "exists" alone lies.
+BOARD_PROBES = {
+    "greenhouse": ("https://boards-api.greenhouse.io/v1/boards/{}/jobs",
+                   lambda d: len(d.get("jobs", []))),
+    "lever": ("https://api.lever.co/v0/postings/{}?mode=json",
+              lambda d: len(d) if isinstance(d, list) else 0),
+    "ashby": ("https://api.ashbyhq.com/posting-api/job-board/{}",
+              lambda d: len(d.get("jobs", []))),
+    "smartrecruiters": ("https://api.smartrecruiters.com/v1/companies/{}/postings?limit=1",
+                        lambda d: d.get("totalFound", 0)),
+    "recruitee": ("https://{}.recruitee.com/api/offers/",
+                  lambda d: len(d.get("offers", []))),
+    "workable": ("https://apply.workable.com/api/v1/widget/accounts/{}",
+                 lambda d: len(d.get("jobs", []))),
+}
+_COMPANY_SUFFIXES = {"inc", "llc", "ltd", "corp", "corporation", "co", "company",
+                     "gmbh", "plc", "limited", "incorporated"}
+
+
+def board_slug_candidates(company: str) -> list[str]:
+    """Slugs companies typically use for their board: "Acme Robotics, Inc." ->
+    acmerobotics, acme-robotics, acme, AcmeRobotics. Only [A-Za-z0-9-] ever
+    comes out, so a candidate can't change which host a probe URL points at."""
+    words = re.findall(r"[A-Za-z0-9]+", company or "")
+    while len(words) > 1 and words[-1].lower() in _COMPANY_SUFFIXES:
+        words.pop()
+    if not words:
+        return []
+    out = ["".join(words).lower(), "-".join(words).lower(), words[0].lower(),
+           "".join(w[:1].upper() + w[1:] for w in words)]  # SmartRecruiters is case-sensitive
+    return list(dict.fromkeys(out))
+
+
+def find_boards(company: str, client: httpx.Client | None = None) -> list[dict]:
+    """Probe every BOARD_PROBES ATS for every candidate slug, in parallel.
+    Returns [{"ats", "slug", "jobs"}] for boards with open jobs. Network
+    failures and non-JSON answers just mean "not found" for that probe."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    probes = [(ats, slug) for ats in BOARD_PROBES for slug in board_slug_candidates(company)]
+
+    def probe(item):
+        ats, slug = item
+        url, count = BOARD_PROBES[ats]
+        try:
+            resp = client.get(url.format(slug), headers=HEADERS, timeout=8.0,
+                              follow_redirects=True)
+            n = count(resp.json()) if resp.status_code == 200 else 0
+        except Exception:  # noqa: BLE001 - any failure is just "no board here"
+            n = 0
+        return {"ats": ats, "slug": slug, "jobs": n} if n else None
+
+    own_client = client is None
+    client = client or httpx.Client()
+    try:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            hits = [h for h in pool.map(probe, probes) if h]
+    finally:
+        if own_client:
+            client.close()
+    seen, out = set(), []
+    for h in hits:  # case variants of one slug hit the same board on most ATSes
+        key = (h["ats"], h["slug"].lower())
+        if key not in seen:
+            seen.add(key)
+            out.append(h)
+    return out

@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Please report privately rather than opening a public issue: use
-[GitHub's private vulnerability reporting](https://github.com/michaeldinhmai/job-agent/security/advisories/new)
+[GitHub's private vulnerability reporting](../../security/advisories/new)
 on this repo. I'll acknowledge within a few days. This is a personal
 project, not a funded product — there's no bounty, but credit in the fix
 commit is yours if you want it.

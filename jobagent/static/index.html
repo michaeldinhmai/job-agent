@@ -25,7 +25,9 @@
 
 <nav class="tabs">
   <button class="tab-btn active" data-tab="jobs">Jobs</button>
+  <button class="tab-btn" data-tab="pipeline">Pipeline</button>
   <button class="tab-btn" data-tab="contacts">Contacts</button>
+  <button class="tab-btn" data-tab="settings">Settings</button>
 </nav>
 
 <section id="jobs-tab" class="tab-panel active">
@@ -36,6 +38,8 @@
       <option value="new">new</option>
       <option value="shortlist">shortlist</option>
       <option value="applied">applied</option>
+      <option value="interviewing">interviewing</option>
+      <option value="offer">offer</option>
       <option value="ignored">ignored</option>
       <option value="rejected">rejected</option>
     </select>
@@ -61,6 +65,12 @@
   </table>
 </section>
 
+<section id="pipeline-tab" class="tab-panel">
+  <p class="pipeline-hint">Drag a card to change its status. Click a card for details.
+    Applications with no update after <span id="follow-up-days">14</span> days are flagged for a follow-up.</p>
+  <div id="pipeline-board" class="pipeline-board"></div>
+</section>
+
 <section id="contacts-tab" class="tab-panel">
   <div class="toolbar">
     <input id="contact-search" type="search" placeholder="Filter by company...">
@@ -77,6 +87,15 @@
     </thead>
     <tbody id="contacts-tbody"></tbody>
   </table>
+</section>
+
+<section id="settings-tab" class="tab-panel">
+  <div id="setup-banner" class="setup-banner hidden">
+    <b>Welcome! Let's set up your job search.</b>
+    Fill in what you're looking for and your contact details, then save.
+    You can change any of this later on this tab.
+  </div>
+  <form id="settings-form" class="settings-form"></form>
 </section>
 
 <div id="modal-backdrop" class="modal-backdrop hidden">

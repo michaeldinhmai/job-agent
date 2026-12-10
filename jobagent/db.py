@@ -21,7 +21,10 @@ from . import salary as sal
 ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = ROOT / "jobs.db"
 
-STATUSES = ("new", "shortlist", "applied", "ignored", "rejected")
+STATUSES = ("new", "shortlist", "applied", "interviewing", "offer", "ignored", "rejected")
+# Statuses that mean you've engaged with a listing: never hidden by the score
+# filter, and shown on the dashboard's Pipeline board.
+ENGAGED = ("shortlist", "applied", "interviewing", "offer")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -170,8 +173,8 @@ class JobRepository:
             # rows. Without this, filtering the dashboard by status='applied'
             # returns nothing at all, since the default score filter is ANDed
             # with it.
-            sql += " AND (score >= ? OR status IN ('shortlist', 'applied'))"
-            params.append(min_score)
+            sql += f" AND (score >= ? OR status IN ({','.join('?' * len(ENGAGED))}))"
+            params += [min_score, *ENGAGED]
         if status:
             sql += " AND status = ?"
             params.append(status)
@@ -195,6 +198,12 @@ class JobRepository:
         sql += " ORDER BY score DESC, first_seen DESC LIMIT ?"
         params.append(limit)
         return self.conn.execute(sql, params).fetchall()
+
+    def by_statuses(self, statuses) -> list[sqlite3.Row]:
+        marks = ",".join("?" * len(statuses))
+        return self.conn.execute(
+            f"SELECT * FROM jobs WHERE status IN ({marks}) ORDER BY score DESC", tuple(statuses)
+        ).fetchall()
 
     def get(self, job_id: int) -> sqlite3.Row | None:
         return self.conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
