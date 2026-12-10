@@ -1,0 +1,28 @@
+From: LinkedIn Job Alerts <jobalerts-noreply@linkedin.com>
+To: someone@example.com
+Subject: "data analyst": 2 new jobs
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset=utf-8
+
+Your job alert for data analyst
+
+Data Analyst
+Northwind Traders
+Remote
+View job: https://www.linkedin.com/comm/jobs/view/4011111111/?trackingId=abc%3D%3D&refId=xyz
+
+--b1
+Content-Type: text/html; charset=utf-8
+
+<html><body><table>
+<tr><td><a href="https://www.linkedin.com/comm/jobs/view/4011111111/?trackingId=abc%3D%3D&amp;refId=xyz&amp;midToken=SECRET">Data Analyst</a></td></tr>
+<tr><td><p>Northwind Traders &middot; Remote</p></td></tr>
+<tr><td><a href="https://www.linkedin.com/comm/jobs/view/4022222222/?trackingId=def">Senior Reporting Analyst</a></td></tr>
+<tr><td><p>Contoso Health</p><p>Chicago, IL (Hybrid)</p></td></tr>
+<tr><td><a href="https://www.linkedin.com/comm/jobs/view/4022222222/?trackingId=def">View job</a></td></tr>
+<tr><td><a href="https://www.linkedin.com/comm/jobs/search/?keywords=data">See all jobs</a></td></tr>
+</table></body></html>
+--b1--

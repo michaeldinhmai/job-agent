@@ -273,6 +273,46 @@ async function showJobDetail(id) {
   });
 }
 
+// ---------- import job-alert emails ----------
+function showImportEmailForm() {
+  openModal(`
+    <button class="close-x">&times;</button>
+    <h2>Import job-alert emails</h2>
+    <p class="hint">Turns LinkedIn, Indeed, Glassdoor and ZipRecruiter alert emails into listings.
+      Save the email as a file (Gmail: <b>⋮ &rarr; Download message</b>; Outlook: <b>Save as</b>) and choose it here,
+      or paste the email's source (Gmail: <b>⋮ &rarr; Show original</b>).
+      Copying the email's visible text doesn't work: the job links get lost.</p>
+    <div class="field"><label>Email files (.eml, .html, .txt)</label>
+      <input id="import-files" type="file" accept=".eml,.html,.htm,.txt,message/rfc822" multiple></div>
+    <div class="field"><label>Or paste the email source</label>
+      <textarea id="import-paste" rows="6" placeholder="Paste from Show original"></textarea></div>
+    <div id="import-result" class="field"></div>
+    <div class="actions">
+      <button class="primary" id="import-go">Import</button>
+      <button class="close-x">Close</button>
+    </div>`);
+  document.getElementById("import-go").addEventListener("click", async () => {
+    const box = document.getElementById("import-result");
+    const emails = await Promise.all([...document.getElementById("import-files").files].map(f => f.text()));
+    const pasted = document.getElementById("import-paste").value.trim();
+    if (pasted) emails.push(pasted);
+    if (!emails.length) { box.innerHTML = `<div class="field-error">Choose a file or paste an email.</div>`; return; }
+    box.innerHTML = "Importing…";
+    const res = await fetch("/api/import-email", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ emails }),
+    });
+    const data = await res.json();
+    if (!res.ok) { box.innerHTML = `<div class="field-error">${escapeHtml(data.error)}</div>`; return; }
+    const t = data.reduce((a, r) => ({ found: a.found + r.found, added: a.added + r.added, dup: a.dup + r.duplicates }),
+                          { found: 0, added: 0, dup: 0 });
+    const missed = data.filter(r => r.found === 0).length;
+    box.innerHTML = `<div class="reasons">${t.added} new listing(s) added, ${t.dup} you already had.
+      ${missed ? `<br>${missed} email(s) had no job listings job-agent recognises.` : ""}</div>
+      <ul>${data.flatMap(r => r.listings).map(j => `<li>${escapeHtml(j.title)} @ ${escapeHtml(j.company || "?")}</li>`).join("")}</ul>`;
+    loadJobs(); loadSummary(); loadFilterOptions();
+  });
+}
+
 // ---------- AI summary & resume match ----------
 // With a saved API key the provider is called and the answer shown here.
 // Without one, the user can save a key or copy a prompt into their own
@@ -438,6 +478,7 @@ document.getElementById("job-source-filter").addEventListener("change", loadJobs
 document.getElementById("job-has-hm").addEventListener("change", loadJobs);
 document.getElementById("job-min-score").addEventListener("keydown", e => { if (e.key === "Enter") loadJobs(); });
 document.getElementById("job-add-btn").addEventListener("click", showAddJobForm);
+document.getElementById("job-import-btn").addEventListener("click", showImportEmailForm);
 
 // ---------- contacts ----------
 async function loadContacts() {

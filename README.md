@@ -99,6 +99,29 @@ Open any listing to keep track of it:
   you applied and when you got the interview. Notes can be deleted; the
   status history can't.
 
+### Job-alert emails
+
+If you get job alerts by email from LinkedIn, Indeed, Glassdoor or
+ZipRecruiter, job-agent can turn them into listings. It never signs in to
+those sites; it reads only the emails you already receive.
+
+- **With Claude Code:** open the job-agent folder in Claude Code and say
+  *"sweep my job alerts"*. The project's **job-alert-sweep** skill
+  (`.claude/skills/job-alert-sweep/`) uses your email connector (Gmail,
+  Outlook, ...) to find alert emails from the last two weeks, adds their jobs,
+  and moves each imported email to Trash so it isn't imported again. Emails
+  it can't read jobs from stay in your inbox. Trash keeps them for about 30
+  days if you need one back.
+- **Without Claude:** click **Import alert email** on the Jobs tab and choose
+  saved email files (Gmail: **⋮ → Download message**), or paste an email's
+  source (**⋮ → Show original**).
+- **From the command line:** `python -m jobagent import-email alert.eml`.
+
+Alerts include a title, company, location and link but no job description,
+so these listings are scored on title and location only. Links in alert
+emails can carry a sign-in token for your account on the job site; job-agent
+strips links down to the bare job address before saving them.
+
 ### It learns from how you triage
 
 As you shortlist, apply to and ignore listings, the **Keyword weights** box
@@ -211,6 +234,7 @@ Everything in the dashboard is also available as `python -m jobagent <command>`:
 | `mark <id> <status>` | new, shortlist, applied, interviewing, offer, ignored, rejected |
 | `tailor <id>` | Resume gap report for one listing |
 | `rescore` | Re-apply your search rules without re-fetching |
+| `import-email FILE...` | Add listings from job-alert emails (.eml, .html, .txt, or `-` for stdin) |
 | `export [--out f.csv]` | Export listings to CSV |
 | `find-hm <id>` / `set-hm <id> <name>` | Build search queries for finding the hiring manager / record who it is |
 | `delete <id>` | Permanently delete a listing (`-y` skips the prompt) |
