@@ -175,6 +175,7 @@ async function showJobDetail(id) {
     <div id="job-tool-result" class="field"></div>
     <div class="actions">
       <a href="${safeHref(j.url)}" target="_blank" rel="noopener"><button>Open listing ↗</button></a>
+      <button id="run-ai" class="primary">AI summary &amp; resume match</button>
       <button id="run-tailor">Tailor gap-report</button>
       <button id="run-findhm">Find hiring manager</button>
       <button id="run-apply">Pre-fill application</button>
@@ -204,6 +205,8 @@ async function showJobDetail(id) {
     loadJobs();
     loadSummary();
   });
+
+  document.getElementById("run-ai").addEventListener("click", () => runAiMatch(id, resultBox));
 
   document.getElementById("run-tailor").addEventListener("click", async () => {
     resultBox.innerHTML = "<label>Tailor gap-report</label><div>running…</div>";
@@ -241,6 +244,122 @@ async function showJobDetail(id) {
     const data = await (await fetch(`/api/jobs/${id}/apply`, { method: "POST" })).json();
     resultBox.innerHTML = `<label>Apply</label><div class="reasons">${escapeHtml(data.message || data.error)}</div>`;
   });
+}
+
+// ---------- AI summary & resume match ----------
+// With a saved API key the provider is called and the answer shown here.
+// Without one, the user can save a key or copy a prompt into their own
+// Claude/ChatGPT chat. Results are suggestions only; nothing is written to
+// the resume.
+async function runAiMatch(id, box) {
+  box.innerHTML = `<label>AI summary &amp; resume match</label><div>Reading the job and your resume…</div>`;
+  const res = await fetch(`/api/jobs/${id}/ai-match`, { method: "POST" });
+  const data = await res.json();
+  if (data.needs_key) return showAiSetup(id, box);
+  if (!res.ok) {
+    box.innerHTML = `<label>AI summary &amp; resume match</label>
+      <div class="reasons field-error">${escapeHtml(data.error)}</div>
+      <div class="ai-footer"><button type="button" class="ai-change-key">Change API key</button>
+      <button type="button" class="ai-copy-prompt">Copy prompt instead</button></div>`;
+    wireAiFooter(id, box);
+    return;
+  }
+  const list = items => items.length ? `<ul>${items.map(i => `<li>${escapeHtml(i)}</li>`).join("")}</ul>` : "<div>—</div>";
+  const rewrites = data.rewrites.map(r => `
+    <div class="ai-rewrite">
+      <div class="ai-original"><small>Your resume</small>${escapeHtml(r.original)}</div>
+      <div class="ai-suggested"><small>Suggested</small>${escapeHtml(r.suggested)}</div>
+      <small>${escapeHtml(r.why)}</small>
+      ${r.new_numbers.length ? `<div class="ai-warn">Check: ${escapeHtml(r.new_numbers.join(", "))} isn't on your resume. Only keep it if it's true.</div>` : ""}
+    </div>`).join("") || "<div>No rewrites suggested.</div>";
+  box.innerHTML = `<label>AI summary &amp; resume match <small>(${escapeHtml(data.provider)} · ${escapeHtml(data.model)})</small></label>
+    <div class="ai-result">
+      <p>${escapeHtml(data.summary)}</p>
+      <div class="ai-cols"><div><b>Must-haves</b>${list(data.must_haves)}</div>
+        <div><b>Nice-to-haves</b>${list(data.nice_to_haves)}</div></div>
+      <b>Suggested rewrites</b>${rewrites}
+      ${data.dropped_rewrites ? `<small>${data.dropped_rewrites} suggestion(s) hidden because they didn't start from a real line on your resume.</small>` : ""}
+      <b>Gaps to prepare for</b>${list(data.gaps)}
+      <div class="ai-note">Suggestions only: nothing on your resume has changed. Use wording only where it's true.</div>
+    </div>
+    <div class="ai-footer"><button type="button" class="ai-change-key">Change API key</button>
+      <button type="button" class="ai-forget-key">Forget API key</button></div>`;
+  wireAiFooter(id, box);
+}
+
+function wireAiFooter(id, box) {
+  box.querySelector(".ai-change-key")?.addEventListener("click", () => showAiSetup(id, box));
+  box.querySelector(".ai-copy-prompt")?.addEventListener("click", () => copyAiPrompt(id, box));
+  box.querySelector(".ai-forget-key")?.addEventListener("click", async () => {
+    if (!confirm("Remove the saved API key from this computer?")) return;
+    await fetch("/api/llm", { method: "DELETE" });
+    box.innerHTML = `<label>AI summary &amp; resume match</label><div>API key removed.</div>`;
+  });
+}
+
+async function showAiSetup(id, box) {
+  const s = await (await fetch("/api/llm")).json();
+  const opts = Object.entries(s.providers).map(([k, p]) =>
+    `<option value="${k}" ${k === (s.provider || "anthropic") ? "selected" : ""}>${escapeHtml(p.label)}</option>`).join("");
+  box.innerHTML = `<label>AI summary &amp; resume match</label>
+    <div class="ai-setup">
+      <div class="ai-option">
+        <b>Have an API key?</b>
+        <small>A Claude or ChatGPT subscription doesn't include one: API keys come from a separate,
+          pay-per-use developer account. Your key stays on this computer; your resume and this job
+          description are sent to the provider you pick.</small>
+        <div class="ai-row"><select id="ai-provider">${opts}</select>
+          <input id="ai-key" type="password" autocomplete="off" placeholder="Paste your API key"></div>
+        <div class="ai-row"><input id="ai-model" type="text" aria-label="Model"></div>
+        <small id="ai-key-link"></small>
+        <div class="ai-row"><button type="button" class="primary" id="ai-save">Save key and run</button>
+          <small id="ai-setup-error" class="field-error"></small></div>
+      </div>
+      <div class="ai-option">
+        <b>No API key? Use your Claude or ChatGPT subscription</b>
+        <small>Copy a ready-made prompt with this job and your resume, then paste it into a chat at
+          <a href="https://claude.ai/new" target="_blank" rel="noopener">claude.ai</a> or
+          <a href="https://chatgpt.com/" target="_blank" rel="noopener">chatgpt.com</a>.</small>
+        <div class="ai-row"><button type="button" class="ai-copy-prompt">Copy prompt</button></div>
+      </div>
+    </div>`;
+  const provider = document.getElementById("ai-provider");
+  const model = document.getElementById("ai-model");
+  const syncProvider = () => {
+    const p = s.providers[provider.value];
+    model.value = (s.configured && s.provider === provider.value) ? s.model : p.default_model;
+    document.getElementById("ai-key-link").innerHTML =
+      `Get a key: <a href="${safeHref(p.key_url)}" target="_blank" rel="noopener">${escapeHtml(p.key_url)}</a>. Model can be changed.`;
+  };
+  provider.addEventListener("change", syncProvider);
+  syncProvider();
+  document.getElementById("ai-save").addEventListener("click", async () => {
+    const res = await fetch("/api/llm", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ provider: provider.value, api_key: document.getElementById("ai-key").value,
+                             model: model.value.trim() }),
+    });
+    const data = await res.json();
+    if (!res.ok) { document.getElementById("ai-setup-error").textContent = data.error; return; }
+    runAiMatch(id, box);
+  });
+  wireAiFooter(id, box);
+}
+
+async function copyAiPrompt(id, box) {
+  const res = await fetch(`/api/jobs/${id}/ai-prompt`);
+  const data = await res.json();
+  if (!res.ok) { box.insertAdjacentHTML("beforeend", `<div class="field-error">${escapeHtml(data.error)}</div>`); return; }
+  let copied = false;
+  try { await navigator.clipboard.writeText(data.prompt); copied = true; } catch (e) { /* show it to copy by hand */ }
+  box.innerHTML = `<label>AI summary &amp; resume match</label>
+    <div class="ai-setup"><div class="ai-option">
+      <b>${copied ? "Prompt copied." : "Copy this prompt."}</b>
+      <small>Paste it into a new chat at <a href="https://claude.ai/new" target="_blank" rel="noopener">claude.ai</a>
+        or <a href="https://chatgpt.com/" target="_blank" rel="noopener">chatgpt.com</a>.
+        ${data.includes_resume ? "" : "Your resume isn't set up in Settings, so paste your resume text where the prompt says."}</small>
+      <textarea class="ai-prompt" rows="8" readonly>${escapeHtml(data.prompt)}</textarea>
+    </div></div>`;
 }
 
 function showAddJobForm() {

@@ -298,3 +298,22 @@ tbody tr:last-child td { border-bottom: none; }
 .suggestion button, .board-result button { font-size: 0.75rem; padding: 0.2rem 0.5rem; }
 .board-finder-row { display: flex; gap: 0.5rem; }
 .board-finder-row input { flex: 1; }
+
+/* ---------- AI summary & resume match ---------- */
+.ai-setup { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem; }
+.ai-option { border: 1px solid var(--border); border-radius: 6px; padding: 0.7rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.ai-option small, .ai-result small { color: var(--text-dim); }
+.ai-row { display: flex; gap: 0.4rem; align-items: center; }
+.ai-row input { flex: 1; }
+.ai-prompt { width: 100%; font-family: inherit; font-size: 0.8rem; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 4px; }
+.ai-result p { margin: 0 0 0.6rem; }
+.ai-result b { display: block; margin-top: 0.5rem; }
+.ai-result ul { margin: 0.2rem 0 0.6rem; padding-left: 1.2rem; }
+.ai-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem; }
+.ai-rewrite { border-top: 1px solid var(--border); padding: 0.5rem 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.ai-original small, .ai-suggested small { display: block; text-transform: uppercase; font-size: 0.7rem; }
+.ai-original { color: var(--text-dim); }
+.ai-warn { color: #b45309; font-size: 0.8rem; font-weight: 600; }
+.ai-note { margin-top: 0.6rem; padding: 0.5rem; border-radius: 4px; background: var(--bg); font-size: 0.8rem; }
+.ai-footer { display: flex; gap: 0.5rem; margin-top: 0.6rem; }
+@media (max-width: 700px) { .ai-setup, .ai-cols { grid-template-columns: 1fr; } }

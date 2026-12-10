@@ -145,6 +145,24 @@ run `python -m jobagent digest` from cron instead.
   **It never writes new wording.** Every word comes from your base resume or
   a sentence you approved, and a test enforces that. Tailored copies are
   deleted after 30 days, except the ones you applied with.
+- **AI summary & resume match (optional):** the **AI summary & resume match**
+  button on a listing summarizes the posting, lists its must-haves and
+  nice-to-haves, suggests rewordings of lines on your resume that match it,
+  and names the gaps to prepare for. Nothing is set up until you click it.
+  - *With an API key* (Claude or OpenAI): paste it when asked and the answer
+    appears in the dashboard. A Claude or ChatGPT **subscription doesn't
+    include an API key**; keys come from a separate pay-per-use developer
+    account ([Claude](https://console.anthropic.com/settings/keys),
+    [OpenAI](https://platform.openai.com/api-keys)). The key is saved in
+    `llm.json` on your computer (git-ignored) and the dashboard only ever
+    shows its last four characters. Your resume and the job description are
+    sent to the provider you pick.
+  - *Without a key:* click **Copy prompt** and paste it into a chat at
+    claude.ai or chatgpt.com. This works with a normal subscription.
+  - Suggestions are shown, never written to your resume. A suggested rewrite
+    is kept only if it starts from a line that's really on your resume, and
+    any number it introduces that your resume doesn't contain is flagged so
+    you can check it.
 
 ## Command line
 
@@ -184,6 +202,8 @@ are git-ignored, so your copies never get committed:
   **Never passwords.**
 - **variants.json**: approved building blocks for tailored resumes (see
   Resume tools). Edited by hand.
+- **llm.json**: your AI provider, model and API key, if you saved one for
+  AI summary & resume match. Delete it, or click **Forget API key**, to remove it.
 
 ### How scoring works
 

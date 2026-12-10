@@ -315,32 +315,28 @@ class Database:
 
     def _migrate(self) -> None:
         self.conn.executescript(SCHEMA)
+        # The dashboard opens several connections at once on first load, so the
+        # column check and the ALTERs happen under one write lock; otherwise two
+        # connections can both see a column missing and both try to add it.
+        self.conn.execute("BEGIN IMMEDIATE")
         cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(jobs)")}
-        # Migration: per-listing tailored resume (added 2026-07-26).
-        if "resume_path" not in cols:
-            self.conn.execute("ALTER TABLE jobs ADD COLUMN resume_path TEXT")
-            self.conn.commit()
-        # Migration: hiring manager name, set after `find-hm` research (2026-07-30).
-        if "hiring_manager" not in cols:
-            self.conn.execute("ALTER TABLE jobs ADD COLUMN hiring_manager TEXT")
-            self.conn.commit()
-        # Migration: structured location, parsed from the free-text field (2026-07-30).
-        if "city" not in cols:
-            self.conn.execute("ALTER TABLE jobs ADD COLUMN city TEXT")
-            self.conn.execute("ALTER TABLE jobs ADD COLUMN state TEXT")
-            self.conn.execute("ALTER TABLE jobs ADD COLUMN country TEXT")
-            self.conn.commit()
+        added = [
+            # (column, type), oldest first: per-listing tailored resume (2026-07-26),
+            # hiring manager (2026-07-30), structured location (2026-07-30),
+            # salary range parsed from the JD (2026-07-31), ATS department (2026-07-31).
+            (c, t) for c, t in (("resume_path", "TEXT"), ("hiring_manager", "TEXT"),
+                                ("city", "TEXT"), ("state", "TEXT"), ("country", "TEXT"),
+                                ("salary_min", "INTEGER"), ("salary_max", "INTEGER"),
+                                ("department", "TEXT"))
+            if c not in cols
+        ]
+        for col, typ in added:
+            self.conn.execute(f"ALTER TABLE jobs ADD COLUMN {col} {typ}")
+        self.conn.commit()
+        names = {c for c, _ in added}
+        if "city" in names:
             JobRepository(self.conn).backfill_locations()
-        # Migration: salary range, parsed from the JD text (2026-07-31).
-        if "salary_min" not in cols:
-            self.conn.execute("ALTER TABLE jobs ADD COLUMN salary_min INTEGER")
-            self.conn.execute("ALTER TABLE jobs ADD COLUMN salary_max INTEGER")
-            self.conn.commit()
-        # Migration: department, pulled straight from the source ATS where it
-        # exposes one (added 2026-07-31).
-        if "department" not in cols:
-            self.conn.execute("ALTER TABLE jobs ADD COLUMN department TEXT")
-            self.conn.commit()
+        if "department" in names:
             JobRepository(self.conn).backfill_salaries()
 
     def commit(self) -> None:
