@@ -9,6 +9,7 @@ you want.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from functools import lru_cache
 
 from . import locations as geo
@@ -194,3 +195,58 @@ def rescore_all(jobs, config: dict) -> int:
         value, reasons = score(dict(row), config)
         jobs.set_score(row["id"], value, reasons)
     return len(rows)
+
+
+# ---------- keyword suggestions from your own triage ----------
+
+KEPT = frozenset({"shortlist", "applied", "interviewing", "offer"})
+# "rejected" means the employer said no, which says nothing about whether the
+# listing fit your search, so only "ignored" counts as negative feedback.
+DISMISSED = frozenset({"ignored"})
+SUGGEST_WEIGHT = 2
+_STOPWORDS = frozenset(
+    "a an and or of the for to in on at with by from as - & i ii iii iv us usa "
+    "remote hybrid onsite full time part".split()
+)
+
+
+def _title_terms(title: str) -> set[str]:
+    words = [w for w in re.findall(r"[a-z0-9+#]+", (title or "").lower())
+             if w not in _STOPWORDS and len(w) > 1]
+    return set(words) | {f"{a} {b}" for a, b in zip(words, words[1:])}
+
+
+def suggest_weights(rows, boost: dict, min_count: int = 3, limit: int = 15) -> list[dict]:
+    """Suggest keyword-weight changes from how you've triaged listings.
+
+    `rows` are (status, title) pairs. A title term that keeps showing up in
+    listings you ignored but almost never in ones you kept gets a demotion
+    suggestion, and the reverse gets a boost. Terms whose current weight
+    already points the right way are skipped. Titles only: descriptions are
+    mostly boilerplate shared by kept and ignored listings alike.
+    ponytail: plain counts with a 4:1 ratio, not a statistical test; fine at
+    the tens-to-hundreds of triaged listings one person produces."""
+    kept, dismissed = Counter(), Counter()
+    for status, title in rows:
+        if status in KEPT:
+            kept.update(_title_terms(title))
+        elif status in DISMISSED:
+            dismissed.update(_title_terms(title))
+    current = {k.lower(): v for k, v in boost.items()}
+
+    out = []
+    for term in set(kept) | set(dismissed):
+        k, d = kept[term], dismissed[term]
+        weight = current.get(term)
+        if d >= min_count and d >= 4 * k and (weight is None or weight > 0):
+            out.append({"term": term, "suggested": -SUGGEST_WEIGHT, "current": weight,
+                        "kept": k, "ignored": d})
+        elif k >= min_count and k >= 4 * d and (weight is None or weight <= 0):
+            out.append({"term": term, "suggested": SUGGEST_WEIGHT, "current": weight,
+                        "kept": k, "ignored": d})
+    # A two-word term with the same counts as one of its words adds nothing.
+    counts = {s["term"]: (s["kept"], s["ignored"]) for s in out}
+    out = [s for s in out if " " not in s["term"]
+           or all(counts.get(w) != counts[s["term"]] for w in s["term"].split())]
+    out.sort(key=lambda s: (-max(s["kept"], s["ignored"]), s["term"]))
+    return out[:limit]

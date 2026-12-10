@@ -56,6 +56,9 @@ jobs:
       - name: Settings API (setup screen)
         run: python test_settings.py
 
+      - name: Pipeline, suggestions, board finder
+        run: python test_features.py
+
       # node is preinstalled on ubuntu-latest.
       - name: XSS guards
         run: node test_xss.js

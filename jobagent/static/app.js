@@ -1,9 +1,10 @@
-const STATUSES = ["new", "shortlist", "applied", "ignored", "rejected"];
+const STATUSES = ["new", "shortlist", "applied", "interviewing", "offer", "ignored", "rejected"];
 
 // ---------- tabs ----------
 function showTab(name) {
   document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
   document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === name + "-tab"));
+  if (name === "pipeline") loadPipeline();
 }
 document.querySelectorAll(".tab-btn").forEach(btn => {
   btn.addEventListener("click", () => showTab(btn.dataset.tab));
@@ -457,6 +458,49 @@ document.getElementById("action-schedule-off").addEventListener("click", async (
   loadScheduleStatus();
 });
 
+// ---------- pipeline board ----------
+async function setStatus(id, status) {
+  await fetch(`/api/jobs/${id}/status`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status }),
+  });
+  loadSummary();
+}
+
+async function loadPipeline() {
+  const data = await (await fetch("/api/pipeline")).json();
+  document.getElementById("follow-up-days").textContent = data.follow_up_days;
+  const board = document.getElementById("pipeline-board");
+  board.innerHTML = data.columns.map(col => {
+    const cards = data.jobs.filter(j => j.status === col);
+    return `<div class="pipeline-col" data-status="${col}">
+      <h3><span class="badge ${col}">${col}</span> <span class="count">${cards.length}</span></h3>
+      ${cards.map(j => `
+        <div class="pipeline-card${j.follow_up ? " follow-up" : ""}" draggable="true" data-id="${j.id}">
+          <div class="card-title">${escapeHtml(j.title)}</div>
+          <div class="card-meta">${escapeHtml(j.company) || "—"}${j.salary_label ? " · " + escapeHtml(j.salary_label) : ""}</div>
+          ${j.days_since_applied != null ? `<div class="card-meta">applied ${j.days_since_applied}d ago</div>` : ""}
+          ${j.follow_up ? `<div class="card-flag">Follow up</div>` : ""}
+        </div>`).join("") || `<div class="pipeline-empty">Nothing here yet</div>`}
+    </div>`;
+  }).join("");
+
+  board.querySelectorAll(".pipeline-card").forEach(card => {
+    card.addEventListener("dragstart", e => e.dataTransfer.setData("text/plain", card.dataset.id));
+    card.addEventListener("click", () => showJobDetail(card.dataset.id));
+  });
+  board.querySelectorAll(".pipeline-col").forEach(col => {
+    col.addEventListener("dragover", e => { e.preventDefault(); col.classList.add("drop-target"); });
+    col.addEventListener("dragleave", () => col.classList.remove("drop-target"));
+    col.addEventListener("drop", async e => {
+      e.preventDefault();
+      col.classList.remove("drop-target");
+      await setStatus(e.dataTransfer.getData("text/plain"), col.dataset.status);
+      loadPipeline();
+    });
+  });
+}
+
 // ---------- settings ----------
 // The server sends the field list (type, label, help, current value), so this
 // renders generically; the server re-validates everything on save.
@@ -473,7 +517,8 @@ function fieldInput(f, i) {
     input = `<textarea id="${id}" rows="4">${escapeHtml((v || []).join("\n"))}</textarea>`;
   } else if (f.type === "weights") {
     const lines = Object.entries(v || {}).map(([k, w]) => `${k}: ${w}`);
-    input = `<textarea id="${id}" rows="5">${escapeHtml(lines.join("\n"))}</textarea>`;
+    input = `<textarea id="${id}" rows="5">${escapeHtml(lines.join("\n"))}</textarea>` +
+      `<div class="weight-suggestions" data-input="${id}"></div>`;
   } else if (Array.isArray(f.type)) {
     input = `<select id="${id}">` + f.type.map(o =>
       `<option ${o === v ? "selected" : ""}>${escapeHtml(o)}</option>`).join("") + `</select>`;
@@ -519,7 +564,86 @@ async function loadSettings() {
     `</fieldset>`).join("") +
     `<div class="settings-actions"><button type="submit" class="primary">Save settings</button>` +
     `<span id="settings-output" class="action-output"></span></div>`;
+  loadSuggestions();
+  loadBoardFinder();
   return s;
+}
+
+// Keyword-weight suggestions learned from what you kept vs ignored. "Apply"
+// only edits the textarea; nothing changes until you press Save.
+async function loadSuggestions() {
+  const box = document.querySelector(".weight-suggestions");
+  if (!box) return;
+  const { suggestions, triaged } = await (await fetch("/api/settings/suggestions")).json();
+  if (!suggestions.length) {
+    box.innerHTML = `<small>Suggestions appear here once you've shortlisted or ignored more listings` +
+      ` (${triaged} triaged so far).</small>`;
+    return;
+  }
+  box.innerHTML = `<div class="suggest-head">Suggested from your triage:</div>` + suggestions.map((s, i) => `
+    <div class="suggestion">
+      <span><b>${escapeHtml(s.term)}</b>: ${s.suggested > 0 ? "+" : ""}${s.suggested}
+        <small>(in ${s.kept} kept, ${s.ignored} ignored${s.current != null ? `; now ${s.current}` : ""})</small></span>
+      <button type="button" data-i="${i}">Apply</button>
+    </div>`).join("");
+  box.querySelectorAll("button").forEach(btn => btn.addEventListener("click", () => {
+    const s = suggestions[btn.dataset.i];
+    const area = document.getElementById(box.dataset.input);
+    const keep = area.value.split("\n").filter(line => {
+      const at = line.lastIndexOf(":");
+      return line.trim() && (at < 0 ? line : line.slice(0, at)).trim().toLowerCase() !== s.term;
+    });
+    area.value = [...keep, `${s.term}: ${s.suggested}`].join("\n");
+    btn.disabled = true;
+    btn.textContent = "Added — save to keep";
+  }));
+}
+
+// Find a company's job board: the server probes the supported ATS APIs for
+// slugs derived from the name. "Add" appends the slug to that source's list.
+function loadBoardFinder() {
+  const sources = [...document.querySelectorAll("#settings-form legend")].find(l => l.textContent === "Sources");
+  if (!sources) return;
+  sources.insertAdjacentHTML("afterend", `
+    <div class="setting board-finder">
+      <label for="board-finder-input">Find a company's job board</label>
+      <div class="board-finder-row">
+        <input id="board-finder-input" type="text" placeholder="Company name, e.g. Acme Robotics">
+        <button type="button" id="board-finder-btn">Find</button>
+      </div>
+      <small>Checks Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee and Workable for a board with open jobs.</small>
+      <div id="board-finder-results"></div>
+    </div>`);
+  const input = document.getElementById("board-finder-input");
+  const run = async () => {
+    const out = document.getElementById("board-finder-results");
+    const name = input.value.trim();
+    if (!name) return;
+    out.innerHTML = `<small>Searching…</small>`;
+    const res = await fetch("/api/boards/find?company=" + encodeURIComponent(name));
+    const data = await res.json();
+    if (!res.ok) { out.innerHTML = `<small class="field-error">${escapeHtml(data.error)}</small>`; return; }
+    if (!data.boards.length) {
+      out.innerHTML = `<small>No board with open jobs found for "${escapeHtml(name)}". It may use Workday or another system; check its careers page.</small>`;
+      return;
+    }
+    out.innerHTML = data.boards.map((b, i) => `
+      <div class="board-result">
+        <span><b>${escapeHtml(b.ats)}</b>: ${escapeHtml(b.slug)} <small>(${b.jobs} open jobs)</small></span>
+        <button type="button" data-i="${i}">Add</button>
+      </div>`).join("");
+    out.querySelectorAll("button").forEach(btn => btn.addEventListener("click", () => {
+      const b = data.boards[btn.dataset.i];
+      const idx = settingsFields.findIndex(f => f.file === "config" && f.path === "sources." + b.ats);
+      const area = document.getElementById(`setting-${idx}`);
+      const lines = area.value.split("\n").map(s => s.trim()).filter(Boolean);
+      if (!lines.includes(b.slug)) area.value = [...lines, b.slug].join("\n");
+      btn.disabled = true;
+      btn.textContent = "Added — save to keep";
+    }));
+  };
+  document.getElementById("board-finder-btn").addEventListener("click", run);
+  input.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); run(); } });
 }
 
 document.getElementById("settings-form").addEventListener("submit", async e => {

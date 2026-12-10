@@ -170,6 +170,8 @@ tbody tr:last-child td { border-bottom: none; }
 .badge.applied { background: var(--applied); }
 .badge.ignored { background: var(--ignored); }
 .badge.rejected { background: var(--rejected); }
+.badge.interviewing { background: #9333ea; }
+.badge.offer { background: #d97706; }
 .badge.stale { background: #6b7280; }
 
 .status-select { font-size: 0.75rem; padding: 0.2rem 0.4rem; }
@@ -251,3 +253,48 @@ tbody tr:last-child td { border-bottom: none; }
 .setting .field-error { color: var(--rejected); }
 .setting .field-error:empty { display: none; }
 .settings-actions { display: flex; align-items: center; gap: 1rem; }
+
+/* ---------- pipeline board ---------- */
+.pipeline-hint { margin: 1rem 1.5rem 0; color: var(--text-dim); font-size: 0.85rem; }
+.pipeline-board {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(180px, 1fr));
+  gap: 0.8rem;
+  padding: 1rem 1.5rem 2rem;
+  overflow-x: auto;
+}
+.pipeline-col {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.6rem;
+  min-height: 12rem;
+}
+.pipeline-col.drop-target { border-color: var(--accent); }
+.pipeline-col h3 { margin: 0 0 0.6rem; font-size: 0.85rem; display: flex; gap: 0.4rem; align-items: center; }
+.pipeline-col .count { color: var(--text-dim); font-weight: 400; }
+.pipeline-card {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.5rem 0.6rem;
+  margin-bottom: 0.5rem;
+  background: var(--bg);
+  cursor: grab;
+}
+.pipeline-card:hover { border-color: var(--accent); }
+.pipeline-card.follow-up { border-left: 3px solid #d97706; }
+.card-title { font-weight: 500; }
+.card-meta { color: var(--text-dim); font-size: 0.8rem; margin-top: 0.15rem; }
+.card-flag { color: #d97706; font-size: 0.75rem; font-weight: 600; margin-top: 0.3rem; }
+.pipeline-empty { color: var(--text-dim); font-size: 0.8rem; }
+
+/* ---------- keyword suggestions / board finder ---------- */
+.weight-suggestions, .board-finder { margin-top: 0.4rem; }
+.suggest-head { font-size: 0.8rem; color: var(--text-dim); margin-bottom: 0.2rem; }
+.suggestion, .board-result {
+  display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;
+  padding: 0.25rem 0; border-top: 1px solid var(--border);
+}
+.suggestion button, .board-result button { font-size: 0.75rem; padding: 0.2rem 0.5rem; }
+.board-finder-row { display: flex; gap: 0.5rem; }
+.board-finder-row input { flex: 1; }

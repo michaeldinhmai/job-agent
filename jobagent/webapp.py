@@ -23,9 +23,12 @@ from flask import Flask, Response, jsonify, request
 from . import cli, matcher
 from . import locations as geo
 from . import salary as sal
-from .db import ROOT, STATUSES, Database
+from .db import ENGAGED, ROOT, STATUSES, Database
 
 STALE_DAYS = 30
+# An application with no movement after this long is worth a nudge.
+FOLLOW_UP_DAYS = 14
+PIPELINE_COLUMNS = (*ENGAGED, "rejected")
 
 
 def _posted_days_ago(posted_at: str | None) -> int | None:
@@ -286,6 +289,27 @@ def api_settings_put():
     return jsonify({"ok": True, "warnings": warnings})
 
 
+@app.get("/api/boards/find")
+def api_boards_find():
+    from . import sources
+
+    company = (request.args.get("company") or "").strip()
+    if not company or len(company) > 100:
+        return jsonify({"error": "enter a company name (up to 100 characters)"}), 400
+    return jsonify({"company": company, "boards": sources.find_boards(company)})
+
+
+@app.get("/api/settings/suggestions")
+def api_settings_suggestions():
+    config, _ = _load_settings_file("config")
+    statuses = (*matcher.KEPT, *matcher.DISMISSED)
+    with Database() as d:
+        rows = [(r["status"], r["title"]) for r in d.jobs.by_statuses(statuses)]
+    boost = config.get("keywords", {}).get("boost", {})
+    return jsonify({"suggestions": matcher.suggest_weights(rows, boost),
+                    "triaged": len(rows)})
+
+
 def _run_cli(*args: str, timeout: int = 120) -> dict:
     """Run `python -m jobagent <args>` and capture the result. Blocking —
     only for commands that finish in seconds (ingest/rescore/digest/schedule).
@@ -359,6 +383,26 @@ def api_jobs_list():
             limit=request.args.get("limit", default=300, type=int),
         )
     return jsonify([job_to_dict(r) for r in rows])
+
+
+@app.get("/api/pipeline")
+def api_pipeline():
+    """Everything you've engaged with, for the kanban board. `follow_up` flags
+    applications still sitting in `applied` FOLLOW_UP_DAYS after you applied.
+    ponytail: keyed off applied_at only; a per-status changed_at column would
+    let interviewing/offer cards nag too."""
+    with Database() as d:
+        rows = d.jobs.by_statuses(PIPELINE_COLUMNS)
+    jobs = []
+    for r in rows:
+        j = job_to_dict(r)
+        j.pop("description", None)  # the board never shows it; keep the payload small
+        days = _posted_days_ago(r["applied_at"])
+        j["days_since_applied"] = days
+        j["follow_up"] = r["status"] == "applied" and days is not None and days >= FOLLOW_UP_DAYS
+        jobs.append(j)
+    return jsonify({"columns": list(PIPELINE_COLUMNS), "follow_up_days": FOLLOW_UP_DAYS,
+                    "jobs": jobs})
 
 
 @app.get("/api/jobs/filter-options")

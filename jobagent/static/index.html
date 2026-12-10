@@ -25,6 +25,7 @@
 
 <nav class="tabs">
   <button class="tab-btn active" data-tab="jobs">Jobs</button>
+  <button class="tab-btn" data-tab="pipeline">Pipeline</button>
   <button class="tab-btn" data-tab="contacts">Contacts</button>
   <button class="tab-btn" data-tab="settings">Settings</button>
 </nav>
@@ -37,6 +38,8 @@
       <option value="new">new</option>
       <option value="shortlist">shortlist</option>
       <option value="applied">applied</option>
+      <option value="interviewing">interviewing</option>
+      <option value="offer">offer</option>
       <option value="ignored">ignored</option>
       <option value="rejected">rejected</option>
     </select>
@@ -60,6 +63,12 @@
     </thead>
     <tbody id="jobs-tbody"></tbody>
   </table>
+</section>
+
+<section id="pipeline-tab" class="tab-panel">
+  <p class="pipeline-hint">Drag a card to change its status. Click a card for details.
+    Applications with no update after <span id="follow-up-days">14</span> days are flagged for a follow-up.</p>
+  <div id="pipeline-board" class="pipeline-board"></div>
 </section>
 
 <section id="contacts-tab" class="tab-panel">
