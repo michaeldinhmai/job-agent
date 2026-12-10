@@ -14,7 +14,7 @@ import io
 import json
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
@@ -400,9 +400,40 @@ def api_pipeline():
         days = _posted_days_ago(r["applied_at"])
         j["days_since_applied"] = days
         j["follow_up"] = r["status"] == "applied" and days is not None and days >= FOLLOW_UP_DAYS
+        j["next_step_due"] = _next_step_due(r["next_step_at"])
         jobs.append(j)
     return jsonify({"columns": list(PIPELINE_COLUMNS), "follow_up_days": FOLLOW_UP_DAYS,
                     "jobs": jobs})
+
+
+# Score bands for the funnel, by match percentage.
+SCORE_BANDS = ((70, "70%+ match"), (40, "40–69% match"), (0, "under 40% match"))
+
+
+@app.get("/api/pipeline/funnel")
+def api_pipeline_funnel():
+    """How far your applications got, by source and by match score: tells you
+    which sources and searches are worth your time."""
+    with Database() as d:
+        rows = d.jobs.funnel_rows()
+
+    def band(score):
+        pct = matcher.to_percent(score)
+        return next(label for floor, label in SCORE_BANDS if pct >= floor)
+
+    def tally(key):
+        groups: dict[str, dict] = {}
+        for r in rows:
+            g = groups.setdefault(key(r), {"applied": 0, "interviewed": 0, "offers": 0})
+            g["applied"] += 1
+            g["interviewed"] += bool(r["had_interview"] or r["status"] in ("interviewing", "offer"))
+            g["offers"] += bool(r["had_offer"] or r["status"] == "offer")
+        return [{"name": k, **v} for k, v in sorted(groups.items(), key=lambda kv: -kv[1]["applied"])]
+
+    order = [label for _, label in SCORE_BANDS]
+    return jsonify({"total": tally(lambda r: "All applications"),
+                    "by_source": tally(lambda r: r["source"]),
+                    "by_score": sorted(tally(lambda r: band(r["score"])), key=lambda g: order.index(g["name"]))})
 
 
 @app.get("/api/jobs/filter-options")
@@ -467,11 +498,65 @@ def api_job_update(job_id: int):
         row = d.jobs.get(job_id)
         if not row:
             return jsonify({"error": f"no listing with id {job_id}"}), 404
+        if "next_step" in body or "next_step_at" in body:
+            text = (body.get("next_step") or "").strip()
+            when = body.get("next_step_at") or ""
+            if len(text) > 200:
+                return jsonify({"error": "next step must be 200 characters or fewer"}), 400
+            if when and not _valid_date(when):
+                return jsonify({"error": "next step date must be a date like 2026-12-31"}), 400
+            d.jobs.set_next_step(job_id, text or None, when or None)
         if "hiring_manager" in body:
             d.jobs.set_hiring_manager(job_id, body["hiring_manager"] or None)
-            d.commit()
+        d.commit()
         row = d.jobs.get(job_id)
     return jsonify(job_to_dict(row))
+
+
+def _valid_date(s) -> bool:
+    try:
+        return isinstance(s, str) and date.fromisoformat(s).isoformat() == s
+    except ValueError:
+        return False
+
+
+def _next_step_due(next_step_at: str | None, today: date | None = None) -> str | None:
+    """'overdue', 'today', 'soon' (within 2 days) or None, for the board's flags."""
+    if not next_step_at:
+        return None
+    days = (date.fromisoformat(next_step_at) - (today or date.today())).days
+    return "overdue" if days < 0 else "today" if days == 0 else "soon" if days <= 2 else None
+
+
+@app.get("/api/jobs/<int:job_id>/timeline")
+def api_job_timeline(job_id: int):
+    with Database() as d:
+        if not d.jobs.get(job_id):
+            return jsonify({"error": f"no listing with id {job_id}"}), 404
+        events = [row_to_dict(r) for r in d.jobs.timeline(job_id)]
+    return jsonify(events)
+
+
+@app.post("/api/jobs/<int:job_id>/notes")
+def api_job_add_note(job_id: int):
+    text = ((request.get_json(silent=True) or {}).get("text") or "").strip()
+    if not text or len(text) > 2000:
+        return jsonify({"error": "write a note of up to 2000 characters"}), 400
+    with Database() as d:
+        if not d.jobs.get(job_id):
+            return jsonify({"error": f"no listing with id {job_id}"}), 404
+        note_id = d.jobs.add_note(job_id, text)
+        d.commit()
+    return jsonify({"id": note_id}), 201
+
+
+@app.delete("/api/jobs/<int:job_id>/notes/<int:note_id>")
+def api_job_delete_note(job_id: int, note_id: int):
+    with Database() as d:
+        if not d.jobs.delete_note(job_id, note_id):
+            return jsonify({"error": "no such note"}), 404
+        d.commit()
+    return jsonify({"deleted": note_id})
 
 
 @app.get("/api/jobs/<int:job_id>/find-hm")

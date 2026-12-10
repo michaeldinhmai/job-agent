@@ -204,6 +204,67 @@ def action_buttons_run_the_cli_and_report_failures():
     assert result["ok"] is False and result["returncode"] != 0
 
 
+# ---------- pipeline tracking ----------
+
+@check
+@sandbox
+def status_changes_and_notes_build_a_timeline(client):
+    jid = add(client)["id"]
+    client.post(f"/api/jobs/{jid}/status", json={"status": "applied"})
+    client.post(f"/api/jobs/{jid}/status", json={"status": "applied"})  # no change, no entry
+    r = client.post(f"/api/jobs/{jid}/notes", json={"text": "Recruiter call Tuesday"})
+    assert r.status_code == 201
+    note_id = r.get_json()["id"]
+    assert client.post(f"/api/jobs/{jid}/notes", json={"text": "  "}).status_code == 400
+    assert client.post("/api/jobs/999/notes", json={"text": "x"}).status_code == 404
+    events = client.get(f"/api/jobs/{jid}/timeline").get_json()
+    assert [(e["kind"], e["text"]) for e in events] == [
+        ("note", "Recruiter call Tuesday"), ("status", "applied")], events
+    # Status history can't be deleted, notes can.
+    status_id = events[1]["id"]
+    assert client.delete(f"/api/jobs/{jid}/notes/{status_id}").status_code == 404
+    assert client.delete(f"/api/jobs/{jid}/notes/{note_id}").status_code == 200
+    assert len(client.get(f"/api/jobs/{jid}/timeline").get_json()) == 1
+    # Deleting the listing deletes its history too.
+    client.delete(f"/api/jobs/{jid}")
+    assert client.get(f"/api/jobs/{jid}/timeline").status_code == 404
+
+
+@check
+@sandbox
+def next_step_is_validated_and_flagged_on_the_board(client):
+    from datetime import date, timedelta
+    jid = add(client)["id"]
+    client.post(f"/api/jobs/{jid}/status", json={"status": "interviewing"})
+    assert client.patch(f"/api/jobs/{jid}", json={"next_step_at": "12/31/2026"}).status_code == 400
+    assert client.patch(f"/api/jobs/{jid}", json={"next_step": "x" * 201}).status_code == 400
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    j = client.patch(f"/api/jobs/{jid}", json={"next_step": "Panel interview", "next_step_at": tomorrow}).get_json()
+    assert j["next_step"] == "Panel interview" and j["next_step_at"] == tomorrow
+    card = client.get("/api/pipeline").get_json()["jobs"][0]
+    assert card["next_step_due"] == "soon", card
+    j = client.patch(f"/api/jobs/{jid}", json={"next_step": "", "next_step_at": ""}).get_json()
+    assert j["next_step"] is None and j["next_step_at"] is None
+    assert webapp._next_step_due("2026-01-01", date(2026, 1, 2)) == "overdue"
+    assert webapp._next_step_due("2026-01-02", date(2026, 1, 2)) == "today"
+    assert webapp._next_step_due("2026-01-10", date(2026, 1, 2)) is None
+
+
+@check
+@sandbox
+def funnel_counts_interviews_that_ended_in_rejection(client):
+    a = add(client, url="https://x.test/a")["id"]
+    b = add(client, url="https://x.test/b")["id"]
+    add(client, url="https://x.test/c")  # never applied: not counted
+    for status in ("applied", "interviewing", "rejected"):
+        client.post(f"/api/jobs/{a}/status", json={"status": status})
+    client.post(f"/api/jobs/{b}/status", json={"status": "applied"})
+    data = client.get("/api/pipeline/funnel").get_json()
+    assert data["total"] == [{"name": "All applications", "applied": 2, "interviewed": 1, "offers": 0}], data
+    assert data["by_source"][0]["name"] == "manual" and data["by_source"][0]["applied"] == 2
+    assert sum(g["applied"] for g in data["by_score"]) == 2
+
+
 def main() -> int:
     failures = 0
     for fn in CHECKS:
