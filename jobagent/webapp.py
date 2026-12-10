@@ -540,8 +540,8 @@ def api_llm_put():
     from . import llm
     try:
         settings = llm.validate_settings(request.get_json(silent=True) or {})
-    except ValueError as e:
-        return jsonify({"error": str(e)}), 400
+    except ValueError:
+        return jsonify({"error": "Invalid LLM settings."}), 400
     _write_json_atomic(llm.KEY_PATH, settings)
     return jsonify(llm.public_settings())
 
