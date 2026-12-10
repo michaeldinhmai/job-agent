@@ -143,11 +143,11 @@ def find_boards_reports_only_boards_with_open_jobs():
         url = str(request.url)
         if url.startswith("https://boards-api.greenhouse.io/v1/boards/acmerobotics/"):
             return httpx.Response(200, json={"jobs": [{}, {}]})
-        if "smartrecruiters.com" in url:  # 200 for anything, but empty
+        if request.url.host == "api.smartrecruiters.com":  # 200 for anything, but empty
             return httpx.Response(200, json={"totalFound": 0})
         if url.startswith("https://api.lever.co/v0/postings/acme?"):
             return httpx.Response(200, json=[{}])
-        if "recruitee.com" in url:  # unknown subdomains land on an HTML page
+        if request.url.host.endswith(".recruitee.com"):  # unknown subdomains land on an HTML page
             return httpx.Response(200, text="<html>")
         return httpx.Response(404, json={})
     client = httpx.Client(transport=httpx.MockTransport(handler))

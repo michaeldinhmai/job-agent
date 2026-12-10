@@ -460,6 +460,9 @@ document.getElementById("action-schedule-off").addEventListener("click", async (
 
 // ---------- pipeline board ----------
 async function setStatus(id, status) {
+  // Drag data can come from outside the page (text dragged in from another
+  // window), so only a plain numeric id ever reaches the URL.
+  if (!/^\d+$/.test(String(id))) return;
   await fetch(`/api/jobs/${id}/status`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ status }),
