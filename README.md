@@ -63,11 +63,23 @@ You can come back to Settings any time. When you change search rules, click
 | Tab | What it's for |
 |---|---|
 | **Jobs** | Every listing, ranked. Filter by status, company, state, source, minimum score or search text. Change a status inline, click a row for full detail, add a listing by hand, export to CSV. |
-| **Pipeline** | A board of everything you're pursuing: shortlist, applied, interviewing, offer, rejected. Drag a card to move it. Applications with no update 14 days after you applied are flagged **Follow up**. |
+| **Pipeline** | A board of everything you're pursuing: shortlist, applied, interviewing, offer, rejected. Drag a card to move it. Applications with no update 14 days after you applied are flagged **Follow up**. Below the board, **How far your applications get** shows interview and offer rates by source and by match score. |
 | **Contacts** | People you've reached out to: company, channel, date, outcome and follow-up notes, optionally linked to a listing. |
 | **Settings** | Your search rules, sources, profile and application answers (see Quickstart). |
 
 <img alt="Pipeline board with shortlist, applied, interviewing, offer and rejected columns; one applied card is flagged for a follow-up" src="docs/pipeline.png">
+
+### Notes and next steps
+
+Open any listing to keep track of it:
+
+- **Next step:** what's coming and when, e.g. "Phone screen" on Thursday.
+  The Pipeline card shows it, marked **Coming up** within two days and
+  **Today** or **Overdue** in red.
+- **Notes & history:** add notes as things happen (who you talked to, what
+  they said). Status changes are recorded automatically, so you can see when
+  you applied and when you got the interview. Notes can be deleted; the
+  status history can't.
 
 ### It learns from how you triage
 
