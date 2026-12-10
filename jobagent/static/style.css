@@ -219,3 +219,35 @@ tbody tr:last-child td { border-bottom: none; }
 .modal .close-x { float: right; background: none; border: none; font-size: 1.1rem; color: var(--text-dim); }
 .modal pre.desc { white-space: pre-wrap; font-family: inherit; font-size: 0.85rem; line-height: 1.5; color: var(--text); }
 .modal .reasons { font-size: 0.78rem; color: var(--text-dim); background: var(--bg); padding: 0.6rem; border-radius: 6px; }
+
+/* ---------- settings ---------- */
+.hidden { display: none; }
+.action-output.warn { color: #b45309; }
+.setup-banner {
+  margin: 1rem 1.5rem 0;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.settings-form { padding: 1rem 1.5rem 2rem; max-width: 760px; }
+.settings-form fieldset {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  margin: 0 0 1rem;
+  padding: 0.6rem 1rem 1rem;
+}
+.settings-form legend { font-weight: 600; padding: 0 0.3rem; }
+.setting { display: flex; flex-direction: column; gap: 0.25rem; margin-top: 0.8rem; }
+.setting > label { font-weight: 500; }
+.setting input:not([type=checkbox]), .setting select, .setting textarea { width: 100%; }
+.setting textarea {
+  font-family: inherit; font-size: inherit; resize: vertical;
+  padding: 0.4rem 0.5rem; border: 1px solid var(--border); border-radius: 4px;
+  background: var(--surface); color: var(--text);
+}
+.setting small { color: var(--text-dim); }
+.setting .field-error { color: var(--rejected); }
+.setting .field-error:empty { display: none; }
+.settings-actions { display: flex; align-items: center; gap: 1rem; }

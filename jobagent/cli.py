@@ -363,38 +363,58 @@ def cmd_export(args) -> None:
 
 
 # Packaged default — used whenever config.json has no "role_families" section.
-# This is one example career-track taxonomy (presales/technical-account-management);
-# it's meant to be overridden in config.json for whatever field you're job-hunting
-# in. See config.example.json for the schema.
+# A broad cross-industry taxonomy, so find-hm gives sensible department keywords
+# out of the box; override it in config.json for a finer split of your own field
+# (see config.example.json for the schema). Order matters: the first family with
+# a matching term wins, so specific families sit above the catch-all Engineering.
 DEFAULT_ROLE_FAMILIES = [
-    {"name": "TAM", "terms": [
-        "technical account manager", "customer success engineer",
-        "technical customer success manager", "client success engineer",
-        "enterprise technical account manager", "support account manager",
-        "professional services engineer", "post-sales engineer",
-        "postsales engineer", "customer success architect",
-        "technical relationship manager",
-    ], "search_keywords": ["Technical Account Management", "Customer Success",
-        "Customer Success Engineering"]},
-    {"name": "SE", "terms": [
-        "sales engineer", "sales engineering", "solutions engineer",
-        "solution engineer", "solutions architect", "solution architect",
-        "solutions consultant", "solution consultant", "presales",
-        "pre-sales", "technical solutions", "customer engineer",
-        "field engineer", "forward deployed engineer", "partner engineer",
-        "partner solutions", "application engineer", "deployment engineer",
-        "developer relations engineer",
-    ], "search_keywords": ["Sales Engineering", "Solutions Engineering", "Presales"]},
-    {"name": "Bridge", "terms": [
-        "implementation engineer", "implementation consultant",
-        "onboarding engineer", "technical support engineer",
-        "enterprise support engineer", "customer support engineer",
-        "delivery consultant", "professional services consultant",
-    ], "search_keywords": ["Professional Services", "Implementation", "Technical Support",
-        "Customer Support"]},
+    {"name": "IT & Security", "terms": [
+        "system administrator", "systems administrator", "sysadmin", "help desk",
+        "helpdesk", "it support", "it specialist", "it manager", "network",
+        "security", "infrastructure",
+    ], "search_keywords": ["Information Technology", "IT", "Security"]},
+    {"name": "Customer Success", "terms": [
+        "customer success", "account manager", "customer support",
+        "technical support", "support specialist", "implementation", "onboarding",
+        "client services", "customer experience",
+    ], "search_keywords": ["Customer Success", "Customer Support", "Client Services"]},
+    {"name": "Sales", "terms": [
+        "sales", "account executive", "business development", "presales",
+        "pre-sales", "solutions consultant", "solutions engineer", "partnerships",
+    ], "search_keywords": ["Sales", "Business Development"]},
+    {"name": "Marketing", "terms": [
+        "marketing", "content", "brand", "seo", "growth", "communications",
+        "social media", "public relations",
+    ], "search_keywords": ["Marketing", "Communications"]},
+    {"name": "Product & Program", "terms": [
+        "product manager", "product owner", "program manager", "project manager",
+        "scrum master",
+    ], "search_keywords": ["Product Management", "Program Management"]},
+    {"name": "Design", "terms": [
+        "designer", "ux", "ui", "user experience", "user research", "creative",
+    ], "search_keywords": ["Design", "User Experience"]},
+    {"name": "Data", "terms": [
+        "data scientist", "data analyst", "data engineer", "analytics",
+        "machine learning", "business intelligence", "statistician",
+    ], "search_keywords": ["Data", "Analytics", "Data Science"]},
+    {"name": "Finance", "terms": [
+        "accountant", "accounting", "finance", "financial", "controller",
+        "bookkeeper", "payroll", "auditor",
+    ], "search_keywords": ["Finance", "Accounting"]},
+    {"name": "People", "terms": [
+        "recruiter", "recruiting", "talent", "human resources", "hr generalist",
+        "people operations",
+    ], "search_keywords": ["Human Resources", "Talent Acquisition", "People"]},
+    {"name": "Operations", "terms": [
+        "operations", "supply chain", "logistics", "procurement", "office manager",
+    ], "search_keywords": ["Operations"]},
+    {"name": "Engineering", "terms": [
+        "engineer", "engineering", "developer", "architect", "devops", "sre",
+        "programmer", "qa", "tester",
+    ], "search_keywords": ["Engineering", "Software Development"]},
 ]
-DEFAULT_FALLBACK_SEARCH_KEYWORDS = ["Sales Engineering", "Solutions Engineering",
-                                    "Technical Account Management", "Customer Success"]
+# Unclassified titles: the talent team is the one department every company has.
+DEFAULT_FALLBACK_SEARCH_KEYWORDS = ["Talent Acquisition", "Recruiting", "Human Resources"]
 
 REPORT_LINE_RE = re.compile(
     r"[^.]*\b(?:report(?:s|ing)?\s+to|led\s+by|team\s+led\s+by)\b[^.]*\.?",

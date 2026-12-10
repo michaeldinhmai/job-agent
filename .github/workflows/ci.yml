@@ -53,6 +53,9 @@ jobs:
       - name: Security regressions (CSRF / SQL / exposure)
         run: python test_security.py
 
+      - name: Settings API (setup screen)
+        run: python test_settings.py
+
       # node is preinstalled on ubuntu-latest.
       - name: XSS guards
         run: node test_xss.js

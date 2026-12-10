@@ -1,13 +1,12 @@
 const STATUSES = ["new", "shortlist", "applied", "ignored", "rejected"];
 
 // ---------- tabs ----------
+function showTab(name) {
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === name + "-tab"));
+}
 document.querySelectorAll(".tab-btn").forEach(btn => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
-    document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
-    btn.classList.add("active");
-    document.getElementById(btn.dataset.tab + "-tab").classList.add("active");
-  });
+  btn.addEventListener("click", () => showTab(btn.dataset.tab));
 });
 
 function escapeHtml(s) {
@@ -458,7 +457,103 @@ document.getElementById("action-schedule-off").addEventListener("click", async (
   loadScheduleStatus();
 });
 
+// ---------- settings ----------
+// The server sends the field list (type, label, help, current value), so this
+// renders generically; the server re-validates everything on save.
+let settingsFields = [];
+
+function fieldInput(f, i) {
+  const id = `setting-${i}`;
+  const v = f.value;
+  if (f.type === "bool") {
+    return `<label class="checkbox-label"><input type="checkbox" id="${id}" ${v ? "checked" : ""}> ${escapeHtml(f.label)}</label>`;
+  }
+  let input;
+  if (f.type === "list") {
+    input = `<textarea id="${id}" rows="4">${escapeHtml((v || []).join("\n"))}</textarea>`;
+  } else if (f.type === "weights") {
+    const lines = Object.entries(v || {}).map(([k, w]) => `${k}: ${w}`);
+    input = `<textarea id="${id}" rows="5">${escapeHtml(lines.join("\n"))}</textarea>`;
+  } else if (Array.isArray(f.type)) {
+    input = `<select id="${id}">` + f.type.map(o =>
+      `<option ${o === v ? "selected" : ""}>${escapeHtml(o)}</option>`).join("") + `</select>`;
+  } else {
+    const type = f.type === "int" ? "number" : "text";
+    input = `<input id="${id}" type="${type}" value="${escapeHtml(v ?? "")}">`;
+  }
+  return `<label for="${id}">${escapeHtml(f.label)}</label>${input}`;
+}
+
+function readField(f, i) {
+  const el = document.getElementById(`setting-${i}`);
+  if (f.type === "bool") return el.checked;
+  if (f.type === "int") return el.value === "" ? 0 : Math.trunc(Number(el.value));
+  if (f.type === "list") return el.value.split("\n").map(s => s.trim()).filter(Boolean);
+  if (f.type === "weights") {
+    const out = {};
+    for (const line of el.value.split("\n")) {
+      if (!line.trim()) continue;
+      const at = line.lastIndexOf(":");
+      const key = (at < 0 ? line : line.slice(0, at)).trim();
+      const weight = at < 0 ? 1 : Number(line.slice(at + 1).trim());
+      if (!key) continue;
+      if (!Number.isInteger(weight)) throw new Error(`"${line.trim()}": weight must be a whole number`);
+      out[key] = weight;
+    }
+    return out;
+  }
+  return el.value;
+}
+
+async function loadSettings() {
+  const s = await (await fetch("/api/settings")).json();
+  settingsFields = s.fields;
+  document.getElementById("setup-banner").classList.toggle("hidden", s.configured);
+  const sections = [...new Set(settingsFields.map(f => f.section))];
+  document.getElementById("settings-form").innerHTML = sections.map(sec =>
+    `<fieldset><legend>${escapeHtml(sec)}</legend>` +
+    settingsFields.map((f, i) => f.section !== sec ? "" :
+      `<div class="setting" data-key="${escapeHtml(f.file + "." + f.path)}">${fieldInput(f, i)}` +
+      (f.help ? `<small>${escapeHtml(f.help)}</small>` : "") +
+      `<small class="field-error"></small></div>`).join("") +
+    `</fieldset>`).join("") +
+    `<div class="settings-actions"><button type="submit" class="primary">Save settings</button>` +
+    `<span id="settings-output" class="action-output"></span></div>`;
+  return s;
+}
+
+document.getElementById("settings-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const out = document.getElementById("settings-output");
+  document.querySelectorAll(".field-error").forEach(el => el.textContent = "");
+  const body = { config: {}, profile: {} };
+  try {
+    settingsFields.forEach((f, i) => { body[f.file][f.path] = readField(f, i); });
+  } catch (err) {
+    out.textContent = err.message; out.className = "action-output error";
+    return;
+  }
+  const res = await fetch("/api/settings", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    for (const [key, msg] of Object.entries(data.fields || {})) {
+      const el = document.querySelector(`.setting[data-key="${CSS.escape(key)}"] .field-error`);
+      if (el) el.textContent = msg;
+    }
+    out.textContent = data.error || "save failed"; out.className = "action-output error";
+    return;
+  }
+  out.textContent = ["Saved.", ...data.warnings].join(" ");
+  out.className = "action-output " + (data.warnings.length ? "warn" : "success");
+  document.getElementById("setup-banner").classList.add("hidden");
+  applyDefaultScoreFilter();
+});
+
 // ---------- init ----------
+// First run (no config.json/profile.json yet): open straight onto Settings.
+loadSettings().then(s => { if (!s.configured) showTab("settings"); });
 loadSummary();
 applyDefaultScoreFilter().then(loadJobs);
 loadContacts();

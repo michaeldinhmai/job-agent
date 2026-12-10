@@ -105,7 +105,7 @@ only the `.example.json` templates are tracked):
   two optional sections — `role_families` (career-track taxonomy for the
   `find-hm` search-keyword picker) and `resume_analysis.vocab` (field-specific
   terms the tailor gap-report flags even on a single mention). Both fall back
-  to a packaged presales/technical-account-management default if omitted —
+  to a packaged general-purpose default if omitted —
   see `DEFAULT_ROLE_FAMILIES` in `jobagent/cli.py` and `DEFAULT_VOCAB` in
   `jobagent/resume.py`. Comments in the file explain each knob. After
   editing: `python -m jobagent rescore`.

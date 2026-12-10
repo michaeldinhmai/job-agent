@@ -26,6 +26,7 @@
 <nav class="tabs">
   <button class="tab-btn active" data-tab="jobs">Jobs</button>
   <button class="tab-btn" data-tab="contacts">Contacts</button>
+  <button class="tab-btn" data-tab="settings">Settings</button>
 </nav>
 
 <section id="jobs-tab" class="tab-panel active">
@@ -77,6 +78,15 @@
     </thead>
     <tbody id="contacts-tbody"></tbody>
   </table>
+</section>
+
+<section id="settings-tab" class="tab-panel">
+  <div id="setup-banner" class="setup-banner hidden">
+    <b>Welcome! Let's set up your job search.</b>
+    Fill in what you're looking for and your contact details, then save.
+    You can change any of this later on this tab.
+  </div>
+  <form id="settings-form" class="settings-form"></form>
 </section>
 
 <div id="modal-backdrop" class="modal-backdrop hidden">
