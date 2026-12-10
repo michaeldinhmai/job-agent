@@ -460,8 +460,7 @@ document.getElementById("action-schedule-off").addEventListener("click", async (
 
 // ---------- pipeline board ----------
 async function setStatus(id, status) {
-  // Drag data can come from outside the page (text dragged in from another
-  // window), so only a canonical positive integer id ever reaches the URL.
+  // Only a canonical positive integer id ever reaches the URL.
   const idStr = String(id);
   if (!/^\d+$/.test(idStr)) return;
   const jobId = Number.parseInt(idStr, 10);
@@ -472,6 +471,10 @@ async function setStatus(id, status) {
   });
   loadSummary();
 }
+
+// The card being dragged, remembered from dragstart. Drop reads this rather
+// than the drag data, which anything dragged in from another window can set.
+let draggedJobId = null;
 
 async function loadPipeline() {
   const data = await (await fetch("/api/pipeline")).json();
@@ -492,7 +495,11 @@ async function loadPipeline() {
   }).join("");
 
   board.querySelectorAll(".pipeline-card").forEach(card => {
-    card.addEventListener("dragstart", e => e.dataTransfer.setData("text/plain", card.dataset.id));
+    card.addEventListener("dragstart", e => {
+      draggedJobId = card.dataset.id;
+      e.dataTransfer.setData("text/plain", "");  // some browsers won't start a drag without data
+    });
+    card.addEventListener("dragend", () => { draggedJobId = null; });
     card.addEventListener("click", () => showJobDetail(card.dataset.id));
   });
   board.querySelectorAll(".pipeline-col").forEach(col => {
@@ -501,7 +508,10 @@ async function loadPipeline() {
     col.addEventListener("drop", async e => {
       e.preventDefault();
       col.classList.remove("drop-target");
-      await setStatus(e.dataTransfer.getData("text/plain"), col.dataset.status);
+      if (draggedJobId === null) return;  // something dropped from outside the board
+      const id = draggedJobId;
+      draggedJobId = null;
+      await setStatus(id, col.dataset.status);
       loadPipeline();
     });
   });
