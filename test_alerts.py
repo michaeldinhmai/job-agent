@@ -78,6 +78,25 @@ def unknown_links_and_non_alert_mail_give_nothing():
     assert alerts.parse_message('<a href="https://www.linkedin.com/in/someone">Someone</a>') == []
 
 
+@check
+def lookalike_hosts_are_not_job_sites():
+    for host in ("evillinkedin.com", "linkedin.com.evil.test", "notindeed.com", "xziprecruiter.com"):
+        assert alerts.canonical_job_url(f"https://{host}/jobs/view/12345678/?jk=0123456789abcdef") is None, host
+    assert alerts.canonical_job_url("https://linkedin.com/jobs/view/12345678/")  # bare domain is fine
+
+
+@check
+def hostile_input_parses_quickly():
+    import time
+    start = time.perf_counter()
+    for body in ("x" + " " * 50_000 + "y",
+                 "Title " + "http://" * 20_000,
+                 "<a " * 20_000,
+                 "Analyst\n<https://www.linkedin.com/jobs/view/12345678/>\nAcme" + " " * 50_000 + "\u00b7"):
+        alerts.parse_message(body)
+    assert time.perf_counter() - start < 3, time.perf_counter() - start
+
+
 def with_db(fn):
     def run():
         real = cli.Database, cli.load_config, webapp.Database, webapp.cli.load_config

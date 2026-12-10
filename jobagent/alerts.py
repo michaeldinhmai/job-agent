@@ -35,6 +35,11 @@ _NOT_TITLES = re.compile(
 _TRACKING = re.compile(r"[?#].*$")
 
 
+def _on(host: str, domain: str) -> bool:
+    """host is domain or one of its subdomains (not merely ending in its text)."""
+    return host == domain or host.endswith("." + domain)
+
+
 def canonical_job_url(href: str) -> tuple[str, str] | None:
     """(source, clean URL) for a job link from a known alert sender, else None.
     The clean URL keeps only what identifies the job."""
@@ -45,22 +50,22 @@ def canonical_job_url(href: str) -> tuple[str, str] | None:
         return None
     host = (parts.hostname or "").lower()
     query = parse_qs(parts.query)
-    if host.endswith("linkedin.com"):
+    if _on(host, "linkedin.com"):
         m = re.search(r"/jobs/view/(?:[^/]*?-)?(\d{6,})", parts.path)
         return ("linkedin-alert", f"https://www.linkedin.com/jobs/view/{m.group(1)}/") if m else None
-    if host.endswith("indeed.com"):
+    if _on(host, "indeed.com"):
         jk = (query.get("jk") or query.get("vjk") or [None])[0]
         if jk and re.fullmatch(r"[0-9a-f]{8,32}", jk):
             return "indeed-alert", f"https://www.indeed.com/viewjob?jk={jk}"
         return None
-    if host.endswith("glassdoor.com"):
+    if _on(host, "glassdoor.com"):
         jl = (query.get("jobListingId") or query.get("jl") or [None])[0]
         if jl and jl.isdigit():
             return "glassdoor-alert", f"https://www.glassdoor.com/job-listing/index.htm?jl={jl}"
         if "/job-listing/" in parts.path:
             return "glassdoor-alert", "https://www.glassdoor.com" + parts.path
         return None
-    if host.endswith("ziprecruiter.com"):
+    if _on(host, "ziprecruiter.com"):
         # /km/<id> and /k/l/<id> are per-job redirects; /ekm/ is footer links.
         if re.match(r"^/(km|k/l|c/[^/]+/Job)/", parts.path):
             return "ziprecruiter-alert", "https://www.ziprecruiter.com" + parts.path
@@ -135,12 +140,12 @@ def _company_location(lines: list[str]) -> tuple[str | None, str | None]:
     lines = [l for l in lines if not _NOT_TITLES.match(l) and len(l) <= 120]
     if not lines:
         return None, None
-    first = re.split(r"\s+[·•|]\s+", lines[0], maxsplit=1)
+    first = re.split(r" [·•|] ", " ".join(lines[0].split()), maxsplit=1)
     if len(first) == 2:  # "Acme · Chicago, IL" on one line
         return first[0], first[1]
     location = lines[1] if len(lines) > 1 else None
     if location:
-        location = re.split(r"\s+[·•]\s+", location)[0]  # "Springfield, IL • In-person"
+        location = re.split(r" [·•] ", " ".join(location.split()))[0]  # "Springfield, IL • In-person"
     return first[0], location
 
 
@@ -175,7 +180,7 @@ def parse_text(body: str) -> list[dict]:
             found = canonical_job_url(href)
             if not found or found[1] in jobs:
                 continue
-            before = re.sub(r"\s*<?https?://\S+>?\s*$", "", line).strip()
+            before = line[:line.find(href)].rstrip().rstrip("<").rstrip()
             prev = next((l for l in reversed(lines[:i]) if l), "")
             title = before or prev
             if not title or _NOT_TITLES.match(title) or len(title) > 150:
@@ -200,7 +205,8 @@ def parse_message(raw: str | bytes) -> list[dict]:
         if part is not None:
             body = part.get_content()
             return parse_html(body) if part.get_content_type() == "text/html" else parse_text(body)
-    if re.search(r"<a\s[^>]*href", raw, re.I):
+    lowered = raw.lower()
+    if re.search(r"<a\s", lowered) and "href" in lowered:
         return parse_html(raw)
     return parse_text(raw)
 
