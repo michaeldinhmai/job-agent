@@ -68,6 +68,9 @@ jobs:
       - name: Job-alert email import (parsing, no sign-in tokens kept)
         run: python test_alerts.py
 
+      - name: AI summary and resume match (mocked providers, grounding)
+        run: python test_llm.py
+
       # node is preinstalled on ubuntu-latest.
       - name: XSS guards
         run: node test_xss.js

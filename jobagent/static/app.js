@@ -170,31 +170,59 @@ async function showJobDetail(id) {
     <div class="field"><label>Hiring manager</label>
       <input id="edit-hm" value="${escapeHtml(j.hiring_manager)}" placeholder="Name, once you find one">
     </div>
+    <div class="field"><label>Next step</label>
+      <div class="next-step-row">
+        <input id="edit-next-step" value="${escapeHtml(j.next_step)}" placeholder="e.g. Phone screen with recruiter" maxlength="200">
+        <input id="edit-next-step-at" type="date" value="${escapeHtml(j.next_step_at)}" aria-label="Next step date">
+      </div>
+    </div>
+    <div class="field"><label>Notes &amp; history</label>
+      <div class="note-row"><input id="new-note" placeholder="Add a note: who you talked to, what's next" maxlength="2000">
+        <button type="button" id="add-note">Add note</button></div>
+      <ul id="timeline" class="timeline"></ul>
+    </div>
     <div class="field"><label>Resume used</label><div>${escapeHtml(j.resume_path) || "(none tailored yet)"}</div></div>
     <div class="field"><label>Description</label><pre class="desc">${escapeHtml(j.description)}</pre></div>
     <div id="job-tool-result" class="field"></div>
     <div class="actions">
       <a href="${safeHref(j.url)}" target="_blank" rel="noopener"><button>Open listing ↗</button></a>
+      <button id="run-ai" class="primary">AI summary &amp; resume match</button>
       <button id="run-tailor">Tailor gap-report</button>
       <button id="run-findhm">Find hiring manager</button>
       <button id="run-apply">Pre-fill application</button>
-      <button class="primary" id="save-job-hm">Save hiring manager</button>
+      <button class="primary" id="save-job-hm">Save</button>
       <button class="danger" id="delete-job">Delete</button>
       <button class="close-x">Close</button>
     </div>
   `);
 
   const resultBox = document.getElementById("job-tool-result");
+  loadTimeline(id);
+  document.getElementById("add-note").addEventListener("click", async () => {
+    const input = document.getElementById("new-note");
+    if (!input.value.trim()) return;
+    await fetch(`/api/jobs/${id}/notes`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: input.value.trim() }),
+    });
+    input.value = "";
+    loadTimeline(id);
+  });
 
   document.getElementById("save-job-hm").addEventListener("click", async () => {
     await fetch(`/api/jobs/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ hiring_manager: document.getElementById("edit-hm").value.trim() }),
+      body: JSON.stringify({
+        hiring_manager: document.getElementById("edit-hm").value.trim(),
+        next_step: document.getElementById("edit-next-step").value.trim(),
+        next_step_at: document.getElementById("edit-next-step-at").value,
+      }),
     });
     closeModal();
     loadJobs();
     loadFilterOptions();
+    if (document.getElementById("pipeline-tab").classList.contains("active")) loadPipeline();
   });
 
   document.getElementById("delete-job").addEventListener("click", async () => {
@@ -204,6 +232,8 @@ async function showJobDetail(id) {
     loadJobs();
     loadSummary();
   });
+
+  document.getElementById("run-ai").addEventListener("click", () => runAiMatch(id, resultBox));
 
   document.getElementById("run-tailor").addEventListener("click", async () => {
     resultBox.innerHTML = "<label>Tailor gap-report</label><div>running…</div>";
@@ -281,6 +311,122 @@ function showImportEmailForm() {
       <ul>${data.flatMap(r => r.listings).map(j => `<li>${escapeHtml(j.title)} @ ${escapeHtml(j.company || "?")}</li>`).join("")}</ul>`;
     loadJobs(); loadSummary(); loadFilterOptions();
   });
+}
+
+// ---------- AI summary & resume match ----------
+// With a saved API key the provider is called and the answer shown here.
+// Without one, the user can save a key or copy a prompt into their own
+// Claude/ChatGPT chat. Results are suggestions only; nothing is written to
+// the resume.
+async function runAiMatch(id, box) {
+  box.innerHTML = `<label>AI summary &amp; resume match</label><div>Reading the job and your resume…</div>`;
+  const res = await fetch(`/api/jobs/${id}/ai-match`, { method: "POST" });
+  const data = await res.json();
+  if (data.needs_key) return showAiSetup(id, box);
+  if (!res.ok) {
+    box.innerHTML = `<label>AI summary &amp; resume match</label>
+      <div class="reasons field-error">${escapeHtml(data.error)}</div>
+      <div class="ai-footer"><button type="button" class="ai-change-key">Change API key</button>
+      <button type="button" class="ai-copy-prompt">Copy prompt instead</button></div>`;
+    wireAiFooter(id, box);
+    return;
+  }
+  const list = items => items.length ? `<ul>${items.map(i => `<li>${escapeHtml(i)}</li>`).join("")}</ul>` : "<div>—</div>";
+  const rewrites = data.rewrites.map(r => `
+    <div class="ai-rewrite">
+      <div class="ai-original"><small>Your resume</small>${escapeHtml(r.original)}</div>
+      <div class="ai-suggested"><small>Suggested</small>${escapeHtml(r.suggested)}</div>
+      <small>${escapeHtml(r.why)}</small>
+      ${r.new_numbers.length ? `<div class="ai-warn">Check: ${escapeHtml(r.new_numbers.join(", "))} isn't on your resume. Only keep it if it's true.</div>` : ""}
+    </div>`).join("") || "<div>No rewrites suggested.</div>";
+  box.innerHTML = `<label>AI summary &amp; resume match <small>(${escapeHtml(data.provider)} · ${escapeHtml(data.model)})</small></label>
+    <div class="ai-result">
+      <p>${escapeHtml(data.summary)}</p>
+      <div class="ai-cols"><div><b>Must-haves</b>${list(data.must_haves)}</div>
+        <div><b>Nice-to-haves</b>${list(data.nice_to_haves)}</div></div>
+      <b>Suggested rewrites</b>${rewrites}
+      ${data.dropped_rewrites ? `<small>${data.dropped_rewrites} suggestion(s) hidden because they didn't start from a real line on your resume.</small>` : ""}
+      <b>Gaps to prepare for</b>${list(data.gaps)}
+      <div class="ai-note">Suggestions only: nothing on your resume has changed. Use wording only where it's true.</div>
+    </div>
+    <div class="ai-footer"><button type="button" class="ai-change-key">Change API key</button>
+      <button type="button" class="ai-forget-key">Forget API key</button></div>`;
+  wireAiFooter(id, box);
+}
+
+function wireAiFooter(id, box) {
+  box.querySelector(".ai-change-key")?.addEventListener("click", () => showAiSetup(id, box));
+  box.querySelector(".ai-copy-prompt")?.addEventListener("click", () => copyAiPrompt(id, box));
+  box.querySelector(".ai-forget-key")?.addEventListener("click", async () => {
+    if (!confirm("Remove the saved API key from this computer?")) return;
+    await fetch("/api/llm", { method: "DELETE" });
+    box.innerHTML = `<label>AI summary &amp; resume match</label><div>API key removed.</div>`;
+  });
+}
+
+async function showAiSetup(id, box) {
+  const s = await (await fetch("/api/llm")).json();
+  const opts = Object.entries(s.providers).map(([k, p]) =>
+    `<option value="${k}" ${k === (s.provider || "anthropic") ? "selected" : ""}>${escapeHtml(p.label)}</option>`).join("");
+  box.innerHTML = `<label>AI summary &amp; resume match</label>
+    <div class="ai-setup">
+      <div class="ai-option">
+        <b>Have an API key?</b>
+        <small>A Claude or ChatGPT subscription doesn't include one: API keys come from a separate,
+          pay-per-use developer account. Your key stays on this computer; your resume and this job
+          description are sent to the provider you pick.</small>
+        <div class="ai-row"><select id="ai-provider">${opts}</select>
+          <input id="ai-key" type="password" autocomplete="off" placeholder="Paste your API key"></div>
+        <div class="ai-row"><input id="ai-model" type="text" aria-label="Model"></div>
+        <small id="ai-key-link"></small>
+        <div class="ai-row"><button type="button" class="primary" id="ai-save">Save key and run</button>
+          <small id="ai-setup-error" class="field-error"></small></div>
+      </div>
+      <div class="ai-option">
+        <b>No API key? Use your Claude or ChatGPT subscription</b>
+        <small>Copy a ready-made prompt with this job and your resume, then paste it into a chat at
+          <a href="https://claude.ai/new" target="_blank" rel="noopener">claude.ai</a> or
+          <a href="https://chatgpt.com/" target="_blank" rel="noopener">chatgpt.com</a>.</small>
+        <div class="ai-row"><button type="button" class="ai-copy-prompt">Copy prompt</button></div>
+      </div>
+    </div>`;
+  const provider = document.getElementById("ai-provider");
+  const model = document.getElementById("ai-model");
+  const syncProvider = () => {
+    const p = s.providers[provider.value];
+    model.value = (s.configured && s.provider === provider.value) ? s.model : p.default_model;
+    document.getElementById("ai-key-link").innerHTML =
+      `Get a key: <a href="${safeHref(p.key_url)}" target="_blank" rel="noopener">${escapeHtml(p.key_url)}</a>. Model can be changed.`;
+  };
+  provider.addEventListener("change", syncProvider);
+  syncProvider();
+  document.getElementById("ai-save").addEventListener("click", async () => {
+    const res = await fetch("/api/llm", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ provider: provider.value, api_key: document.getElementById("ai-key").value,
+                             model: model.value.trim() }),
+    });
+    const data = await res.json();
+    if (!res.ok) { document.getElementById("ai-setup-error").textContent = data.error; return; }
+    runAiMatch(id, box);
+  });
+  wireAiFooter(id, box);
+}
+
+async function copyAiPrompt(id, box) {
+  const res = await fetch(`/api/jobs/${id}/ai-prompt`);
+  const data = await res.json();
+  if (!res.ok) { box.insertAdjacentHTML("beforeend", `<div class="field-error">${escapeHtml(data.error)}</div>`); return; }
+  let copied = false;
+  try { await navigator.clipboard.writeText(data.prompt); copied = true; } catch (e) { /* show it to copy by hand */ }
+  box.innerHTML = `<label>AI summary &amp; resume match</label>
+    <div class="ai-setup"><div class="ai-option">
+      <b>${copied ? "Prompt copied." : "Copy this prompt."}</b>
+      <small>Paste it into a new chat at <a href="https://claude.ai/new" target="_blank" rel="noopener">claude.ai</a>
+        or <a href="https://chatgpt.com/" target="_blank" rel="noopener">chatgpt.com</a>.
+        ${data.includes_resume ? "" : "Your resume isn't set up in Settings, so paste your resume text where the prompt says."}</small>
+      <textarea class="ai-prompt" rows="8" readonly>${escapeHtml(data.prompt)}</textarea>
+    </div></div>`;
 }
 
 function showAddJobForm() {
@@ -499,6 +645,40 @@ document.getElementById("action-schedule-off").addEventListener("click", async (
   loadScheduleStatus();
 });
 
+// ---------- notes & history ----------
+async function loadTimeline(id) {
+  const list = document.getElementById("timeline");
+  if (!list) return;
+  const events = await (await fetch(`/api/jobs/${id}/timeline`)).json();
+  list.innerHTML = events.map(e => `
+    <li class="${e.kind}">
+      <small>${escapeHtml(new Date(e.at).toLocaleString())}</small>
+      ${e.kind === "status" ? `Moved to <span class="badge ${escapeHtml(e.text)}">${escapeHtml(e.text)}</span>`
+                            : escapeHtml(e.text)}
+      ${e.kind === "note" ? `<button type="button" class="note-delete" data-note="${e.id}" aria-label="Delete note">&times;</button>` : ""}
+    </li>`).join("") || `<li class="empty">No notes yet. Status changes are recorded here automatically.</li>`;
+  list.querySelectorAll(".note-delete").forEach(b => b.addEventListener("click", async () => {
+    if (!confirm("Delete this note?")) return;
+    await fetch(`/api/jobs/${id}/notes/${b.dataset.note}`, { method: "DELETE" });
+    loadTimeline(id);
+  }));
+}
+
+async function loadFunnel() {
+  const data = await (await fetch("/api/pipeline/funnel")).json();
+  const pct = (n, d) => d ? `${Math.round(100 * n / d)}%` : "—";
+  const table = (title, groups) => `
+    <table class="funnel-table"><thead><tr><th>${title}</th><th>Applied</th><th>Interview</th><th>Offer</th></tr></thead>
+    <tbody>${groups.map(g => `<tr><td>${escapeHtml(g.name)}</td><td>${g.applied}</td>
+      <td>${g.interviewed} <small>(${pct(g.interviewed, g.applied)})</small></td>
+      <td>${g.offers} <small>(${pct(g.offers, g.applied)})</small></td></tr>`).join("")}</tbody></table>`;
+  document.getElementById("funnel-tables").innerHTML = data.total.length
+    ? table("Overall", data.total) + table("By source", data.by_source) + table("By match score", data.by_score)
+    : `<p class="pipeline-hint">Nothing yet: this fills in once you mark listings as applied.</p>`;
+}
+
+const DUE_LABEL = { overdue: "Overdue", today: "Today", soon: "Coming up" };
+
 // ---------- pipeline board ----------
 async function setStatus(id, status) {
   // Only a canonical positive integer id ever reaches the URL.
@@ -518,6 +698,7 @@ async function setStatus(id, status) {
 let draggedJobId = null;
 
 async function loadPipeline() {
+  loadFunnel();
   const data = await (await fetch("/api/pipeline")).json();
   document.getElementById("follow-up-days").textContent = data.follow_up_days;
   const board = document.getElementById("pipeline-board");
@@ -526,10 +707,13 @@ async function loadPipeline() {
     return `<div class="pipeline-col" data-status="${col}">
       <h3><span class="badge ${col}">${col}</span> <span class="count">${cards.length}</span></h3>
       ${cards.map(j => `
-        <div class="pipeline-card${j.follow_up ? " follow-up" : ""}" draggable="true" data-id="${j.id}">
+        <div class="pipeline-card${j.follow_up ? " follow-up" : ""}${j.next_step_due ? " due-" + j.next_step_due : ""}" draggable="true" data-id="${j.id}">
           <div class="card-title">${escapeHtml(j.title)}</div>
           <div class="card-meta">${escapeHtml(j.company) || "—"}${j.salary_label ? " · " + escapeHtml(j.salary_label) : ""}</div>
           ${j.days_since_applied != null ? `<div class="card-meta">applied ${j.days_since_applied}d ago</div>` : ""}
+          ${j.next_step || j.next_step_at ? `<div class="card-next ${j.next_step_due || ""}">
+            ${j.next_step_due ? `<b>${DUE_LABEL[j.next_step_due]}:</b> ` : "Next: "}${escapeHtml(j.next_step) || "next step"}${j.next_step_at ? ` · ${escapeHtml(new Date(j.next_step_at + "T00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" }))}` : ""}
+          </div>` : ""}
           ${j.follow_up ? `<div class="card-flag">Follow up</div>` : ""}
         </div>`).join("") || `<div class="pipeline-empty">Nothing here yet</div>`}
     </div>`;

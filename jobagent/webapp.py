@@ -14,7 +14,7 @@ import io
 import json
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
@@ -400,9 +400,40 @@ def api_pipeline():
         days = _posted_days_ago(r["applied_at"])
         j["days_since_applied"] = days
         j["follow_up"] = r["status"] == "applied" and days is not None and days >= FOLLOW_UP_DAYS
+        j["next_step_due"] = _next_step_due(r["next_step_at"])
         jobs.append(j)
     return jsonify({"columns": list(PIPELINE_COLUMNS), "follow_up_days": FOLLOW_UP_DAYS,
                     "jobs": jobs})
+
+
+# Score bands for the funnel, by match percentage.
+SCORE_BANDS = ((70, "70%+ match"), (40, "40–69% match"), (0, "under 40% match"))
+
+
+@app.get("/api/pipeline/funnel")
+def api_pipeline_funnel():
+    """How far your applications got, by source and by match score: tells you
+    which sources and searches are worth your time."""
+    with Database() as d:
+        rows = d.jobs.funnel_rows()
+
+    def band(score):
+        pct = matcher.to_percent(score)
+        return next(label for floor, label in SCORE_BANDS if pct >= floor)
+
+    def tally(key):
+        groups: dict[str, dict] = {}
+        for r in rows:
+            g = groups.setdefault(key(r), {"applied": 0, "interviewed": 0, "offers": 0})
+            g["applied"] += 1
+            g["interviewed"] += bool(r["had_interview"] or r["status"] in ("interviewing", "offer"))
+            g["offers"] += bool(r["had_offer"] or r["status"] == "offer")
+        return [{"name": k, **v} for k, v in sorted(groups.items(), key=lambda kv: -kv[1]["applied"])]
+
+    order = [label for _, label in SCORE_BANDS]
+    return jsonify({"total": tally(lambda r: "All applications"),
+                    "by_source": tally(lambda r: r["source"]),
+                    "by_score": sorted(tally(lambda r: band(r["score"])), key=lambda g: order.index(g["name"]))})
 
 
 @app.get("/api/jobs/filter-options")
@@ -488,11 +519,65 @@ def api_job_update(job_id: int):
         row = d.jobs.get(job_id)
         if not row:
             return jsonify({"error": f"no listing with id {job_id}"}), 404
+        if "next_step" in body or "next_step_at" in body:
+            text = (body.get("next_step") or "").strip()
+            when = body.get("next_step_at") or ""
+            if len(text) > 200:
+                return jsonify({"error": "next step must be 200 characters or fewer"}), 400
+            if when and not _valid_date(when):
+                return jsonify({"error": "next step date must be a date like 2026-12-31"}), 400
+            d.jobs.set_next_step(job_id, text or None, when or None)
         if "hiring_manager" in body:
             d.jobs.set_hiring_manager(job_id, body["hiring_manager"] or None)
-            d.commit()
+        d.commit()
         row = d.jobs.get(job_id)
     return jsonify(job_to_dict(row))
+
+
+def _valid_date(s) -> bool:
+    try:
+        return isinstance(s, str) and date.fromisoformat(s).isoformat() == s
+    except ValueError:
+        return False
+
+
+def _next_step_due(next_step_at: str | None, today: date | None = None) -> str | None:
+    """'overdue', 'today', 'soon' (within 2 days) or None, for the board's flags."""
+    if not next_step_at:
+        return None
+    days = (date.fromisoformat(next_step_at) - (today or date.today())).days
+    return "overdue" if days < 0 else "today" if days == 0 else "soon" if days <= 2 else None
+
+
+@app.get("/api/jobs/<int:job_id>/timeline")
+def api_job_timeline(job_id: int):
+    with Database() as d:
+        if not d.jobs.get(job_id):
+            return jsonify({"error": f"no listing with id {job_id}"}), 404
+        events = [row_to_dict(r) for r in d.jobs.timeline(job_id)]
+    return jsonify(events)
+
+
+@app.post("/api/jobs/<int:job_id>/notes")
+def api_job_add_note(job_id: int):
+    text = ((request.get_json(silent=True) or {}).get("text") or "").strip()
+    if not text or len(text) > 2000:
+        return jsonify({"error": "write a note of up to 2000 characters"}), 400
+    with Database() as d:
+        if not d.jobs.get(job_id):
+            return jsonify({"error": f"no listing with id {job_id}"}), 404
+        note_id = d.jobs.add_note(job_id, text)
+        d.commit()
+    return jsonify({"id": note_id}), 201
+
+
+@app.delete("/api/jobs/<int:job_id>/notes/<int:note_id>")
+def api_job_delete_note(job_id: int, note_id: int):
+    with Database() as d:
+        if not d.jobs.delete_note(job_id, note_id):
+            return jsonify({"error": "no such note"}), 404
+        d.commit()
+    return jsonify({"deleted": note_id})
 
 
 @app.get("/api/jobs/<int:job_id>/find-hm")
@@ -518,15 +603,9 @@ def api_job_tailor(job_id: int):
     if not row:
         return jsonify({"error": f"no listing with id {job_id}"}), 404
 
-    profile_path = ROOT / "profile.json"
-    if not profile_path.exists():
-        return jsonify({"error": f"missing {profile_path} — copy profile.example.json "
-                        "to profile.json and fill in your own info"}), 400
-    profile = json.loads(profile_path.read_text(encoding="utf-8"))
-    resume_path = profile.get("resume_path", "")
-    if not resume_path or not Path(resume_path).exists():
-        return jsonify({"error": f"resume not found: {resume_path!r} — "
-                        "set resume_path in profile.json"}), 400
+    resume_text, err = _resume_text()
+    if err:
+        return jsonify({"error": err}), 400
 
     jd = row["description"] or ""
     if len(jd) < 200:
@@ -536,10 +615,93 @@ def api_job_tailor(job_id: int):
     if err:
         return err
     vocab = config.get("resume_analysis", {}).get("vocab")
-    resume_text = rz.read_docx(resume_path)
     result = rz.analyze(resume_text, jd, vocab=set(vocab) if vocab else None)
     return jsonify({"id": job_id, "title": row["title"], "company": row["company"],
                     **result})
+
+
+def _resume_text() -> tuple[str | None, str | None]:
+    """(text, None) from the resume named in profile.json, or (None, error).
+    Errors name the setting to fix, not a filesystem path."""
+    from . import resume as rz
+
+    if not PROFILE_PATH.exists():
+        return None, "Set up your profile in Settings first."
+    resume_path = json.loads(PROFILE_PATH.read_text(encoding="utf-8")).get("resume_path", "")
+    if not resume_path or not Path(resume_path).is_file():
+        return None, "Resume file not found. Set the resume path in Settings."
+    return rz.read_docx(resume_path), None
+
+
+# ---------- AI summary and resume match (bring your own key) ----------
+
+@app.get("/api/llm")
+def api_llm_get():
+    from . import llm
+    return jsonify(llm.public_settings())
+
+
+@app.put("/api/llm")
+def api_llm_put():
+    from . import llm
+    try:
+        settings = llm.validate_settings(request.get_json(silent=True) or {})
+        llm.save_settings(settings, _write_json_atomic)
+    except llm.LLMError as e:
+        return jsonify({"error": llm.message(e.code)}), 400
+    return jsonify(llm.public_settings())
+
+
+@app.delete("/api/llm")
+def api_llm_delete():
+    from . import llm
+    llm.forget_settings()
+    return jsonify(llm.public_settings())
+
+
+def _job_for_ai(job_id: int):
+    with Database() as d:
+        row = d.jobs.get(job_id)
+    if not row:
+        return None, (jsonify({"error": f"no listing with id {job_id}"}), 404)
+    if len(row["description"] or "") < 200:
+        return None, (jsonify({"error": "This listing has no usable job description."}), 400)
+    return row, None
+
+
+@app.get("/api/jobs/<int:job_id>/ai-prompt")
+def api_job_ai_prompt(job_id: int):
+    """The no-key path: a prompt to paste into your own Claude or ChatGPT chat.
+    Includes your resume when one is set up; otherwise leaves a placeholder."""
+    from . import llm
+    row, err = _job_for_ai(job_id)
+    if err:
+        return err
+    resume_text, _ = _resume_text()
+    return jsonify({"prompt": llm.build_prompt(row["title"], row["company"] or "",
+                                               row["description"], resume_text, for_chat=True),
+                    "includes_resume": resume_text is not None})
+
+
+@app.post("/api/jobs/<int:job_id>/ai-match")
+def api_job_ai_match(job_id: int):
+    from . import llm
+    row, err = _job_for_ai(job_id)
+    if err:
+        return err
+    settings = llm.load_settings()
+    if not settings:
+        return jsonify({"error": "No API key set up.", "needs_key": True}), 400
+    resume_text, err_msg = _resume_text()
+    if err_msg:
+        return jsonify({"error": err_msg}), 400
+    try:
+        result = llm.match(row["title"], row["company"] or "", row["description"],
+                           resume_text, settings)
+    except llm.LLMError as e:
+        app.logger.warning("AI match failed for job %s: %s", job_id, e.code)
+        return jsonify({"error": llm.message(e.code, settings["provider"])}), 502
+    return jsonify({"id": job_id, **result})
 
 
 @app.post("/api/jobs/<int:job_id>/apply")

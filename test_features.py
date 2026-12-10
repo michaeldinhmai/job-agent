@@ -7,6 +7,7 @@ no real jobs.db, config file or network is touched.
 
 import sys
 import tempfile
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -161,6 +162,50 @@ def find_boards_endpoint_validates_input():
     client = webapp.app.test_client()
     assert client.get("/api/boards/find").status_code == 400
     assert client.get("/api/boards/find?company=" + "x" * 101).status_code == 400
+
+
+@check
+def fresh_database_survives_concurrent_first_opens():
+    # The dashboard fires several requests at once on first load; each opens
+    # the database and runs migrations. None may fail on a duplicate column.
+    errors = []
+    for _ in range(10):
+        path = Path(tempfile.mkdtemp()) / "t.db"
+
+        def open_db():
+            try:
+                Database(path).close()
+            except Exception as e:  # noqa: BLE001 - collected and asserted below
+                errors.append(repr(e))
+        threads = [threading.Thread(target=open_db) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    assert not errors, errors[:2]
+
+
+@check
+def start_script_installs_only_what_changed():
+    import start
+    calls = []
+    real = start.VENV, start.run
+    with tempfile.TemporaryDirectory() as tmp:
+        start.VENV = Path(tmp)
+        start.run = lambda *cmd: calls.append(cmd[1:3])
+        try:
+            start.venv_python().parent.mkdir(parents=True)
+            start.venv_python().write_text("")  # pretend the environment exists
+            start.setup()
+            assert ("-m", "pip") in calls and ("-m", "playwright") in calls, calls
+            calls.clear()
+            start.setup()  # nothing changed: nothing to do
+            assert calls == [], calls
+            (start.VENV / ".requirements-hash").write_text("old")
+            start.setup()  # requirements.txt changed: reinstall packages only
+            assert calls == [("-m", "pip")], calls
+        finally:
+            start.VENV, start.run = real
 
 
 def main() -> int:

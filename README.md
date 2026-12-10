@@ -28,11 +28,27 @@ resume and job history stay in local files that are never committed.
 
 ## Quickstart
 
-You need Python 3.11 or newer.
+You need [Python 3.11 or newer](https://www.python.org/downloads/). On
+Windows, tick **Add python.exe to PATH** when installing it.
+
+1. Download job-agent: the green **Code** button on GitHub, then
+   **Download ZIP**, and unzip it anywhere. (Or `git clone` it.)
+2. Start it:
+   - **Windows:** double-click `start.bat`.
+   - **macOS:** double-click `start.command`. If macOS says it can't be
+     opened, right-click it and choose **Open**, or run `sh start.command` in
+     Terminal.
+   - **Linux:** run `sh start.sh`.
+
+The first start sets everything up in a private `.venv` folder inside
+job-agent (a few minutes, including a one-time browser download used to
+pre-fill applications), then opens the dashboard in your browser. Later
+starts take seconds. Keep the window that opens; closing it stops job-agent.
+
+<details>
+<summary>Manual setup, if you prefer</summary>
 
 ```bash
-git clone https://github.com/michaeldinhmai/job-agent.git
-cd job-agent
 python -m venv .venv
 .venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
@@ -40,7 +56,9 @@ playwright install chromium       # only needed for pre-filling applications
 python run_ui.py
 ```
 
-Open <http://127.0.0.1:5151>. On the first run the dashboard opens on the
+</details>
+
+The dashboard runs at <http://127.0.0.1:5151>. On the first run it opens on the
 **Settings** tab with a welcome banner:
 
 1. **Search:** enter the job titles you want (one per line). Optionally add
@@ -63,11 +81,23 @@ You can come back to Settings any time. When you change search rules, click
 | Tab | What it's for |
 |---|---|
 | **Jobs** | Every listing, ranked. Filter by status, company, state, source, minimum score or search text. Change a status inline, click a row for full detail, add a listing by hand, export to CSV. |
-| **Pipeline** | A board of everything you're pursuing: shortlist, applied, interviewing, offer, rejected. Drag a card to move it. Applications with no update 14 days after you applied are flagged **Follow up**. |
+| **Pipeline** | A board of everything you're pursuing: shortlist, applied, interviewing, offer, rejected. Drag a card to move it. Applications with no update 14 days after you applied are flagged **Follow up**. Below the board, **How far your applications get** shows interview and offer rates by source and by match score. |
 | **Contacts** | People you've reached out to: company, channel, date, outcome and follow-up notes, optionally linked to a listing. |
 | **Settings** | Your search rules, sources, profile and application answers (see Quickstart). |
 
 <img alt="Pipeline board with shortlist, applied, interviewing, offer and rejected columns; one applied card is flagged for a follow-up" src="docs/pipeline.png">
+
+### Notes and next steps
+
+Open any listing to keep track of it:
+
+- **Next step:** what's coming and when, e.g. "Phone screen" on Thursday.
+  The Pipeline card shows it, marked **Coming up** within two days and
+  **Today** or **Overdue** in red.
+- **Notes & history:** add notes as things happen (who you talked to, what
+  they said). Status changes are recorded automatically, so you can see when
+  you applied and when you got the interview. Notes can be deleted; the
+  status history can't.
 
 ### Job-alert emails
 
@@ -168,6 +198,26 @@ run `python -m jobagent digest` from cron instead.
   **It never writes new wording.** Every word comes from your base resume or
   a sentence you approved, and a test enforces that. Tailored copies are
   deleted after 30 days, except the ones you applied with.
+- **AI summary & resume match (optional):** the **AI summary & resume match**
+  button on a listing summarizes the posting, lists its must-haves and
+  nice-to-haves, suggests rewordings of lines on your resume that match it,
+  and names the gaps to prepare for. Nothing is set up until you click it.
+  - *With an API key* (Claude or OpenAI): paste it when asked and the answer
+    appears in the dashboard. A Claude or ChatGPT **subscription doesn't
+    include an API key**; keys come from a separate pay-per-use developer
+    account ([Claude](https://console.anthropic.com/settings/keys),
+    [OpenAI](https://platform.openai.com/api-keys)). The key is kept in
+    your computer's credential store (Windows Credential Manager, macOS
+    Keychain, or the Linux keyring), never in a file, and the dashboard only
+    ever shows its last four characters. If you'd rather not save it, set
+    `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` before starting job-agent. Your resume and the job description are
+    sent to the provider you pick.
+  - *Without a key:* click **Copy prompt** and paste it into a chat at
+    claude.ai or chatgpt.com. This works with a normal subscription.
+  - Suggestions are shown, never written to your resume. A suggested rewrite
+    is kept only if it starts from a line that's really on your resume, and
+    any number it introduces that your resume doesn't contain is flagged so
+    you can check it.
 
 ## Command line
 
@@ -208,6 +258,9 @@ are git-ignored, so your copies never get committed:
   **Never passwords.**
 - **variants.json**: approved building blocks for tailored resumes (see
   Resume tools). Edited by hand.
+- **llm.json**: which AI provider and model you chose for AI summary &
+  resume match. The API key itself is in your computer's credential store;
+  click **Forget API key** to remove both.
 
 ### How scoring works
 
@@ -271,8 +324,13 @@ test_*.py  tests/fixtures/                                          tests
 ## Troubleshooting
 
 - **`ModuleNotFoundError: No module named 'flask'`**: you're running a
-  Python outside the project's virtual environment. Activate it first
-  (`.venv\Scripts\activate`) or run `.venv\Scripts\python run_ui.py`.
+  Python outside the project's environment. Use the start script, or run
+  `.venv\Scripts\python run_ui.py`.
+- **Setup stopped partway:** run the start script again; it picks up where it
+  left off. To start completely fresh, delete the `.venv` folder first. Your
+  settings and listings are kept.
+- **Port 5151 is in use:** job-agent is probably already running in another
+  window; the start script just opens it in your browser.
 - **A source fails during ingest**: the company probably moved to a different
   job board. Use **Find a company's job board** again and replace the old
   entry. One failing source never stops the others.
