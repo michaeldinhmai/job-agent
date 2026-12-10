@@ -79,7 +79,10 @@ def read_docx(path: str | Path) -> str:
 
 
 def _tokens(text: str) -> list[str]:
-    return TOKEN_RE.findall(text.lower())
+    # TOKEN_RE keeps inner "." and "/" so "node.js" and "ci/cd" survive, but
+    # that also glued sentence-ending periods on ("forecasting."), so a term
+    # at the end of a sentence never matched the vocab or its other mentions.
+    return [t for t in (m.rstrip("./-") for m in TOKEN_RE.findall(text.lower())) if t]
 
 
 def _phrases(text: str) -> Counter:

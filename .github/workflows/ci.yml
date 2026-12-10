@@ -59,6 +59,12 @@ jobs:
       - name: Pipeline, suggestions, board finder
         run: python test_features.py
 
+      - name: Dashboard API (jobs, contacts, export, actions)
+        run: python test_webapp.py
+
+      - name: Resume tailoring (no invented claims) and gap analysis
+        run: python test_autotailor.py
+
       # node is preinstalled on ubuntu-latest.
       - name: XSS guards
         run: node test_xss.js
