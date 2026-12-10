@@ -65,6 +65,9 @@ jobs:
       - name: Resume tailoring (no invented claims) and gap analysis
         run: python test_autotailor.py
 
+      - name: AI summary and resume match (mocked providers, grounding)
+        run: python test_llm.py
+
       # node is preinstalled on ubuntu-latest.
       - name: XSS guards
         run: node test_xss.js

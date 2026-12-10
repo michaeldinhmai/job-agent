@@ -17,6 +17,9 @@ profile.json
 config.json
 variants.json
 
+# Your AI provider API key (Settings > AI). Never commit it.
+llm.json
+
 # Machine-specific local tooling config (e.g. preview-server launch configs).
 .claude/
 
