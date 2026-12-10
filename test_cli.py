@@ -295,6 +295,51 @@ def _cmd_export():
         assert len(rows) == 3, f"header + 2 rows expected, got {len(rows)}"
 
 
+
+@check("ingest stores and scores new listings, reports failed sources, never duplicates")
+def _ingest():
+    batches = [
+        ("greenhouse:acme", [job(url="https://example.com/a"),
+                             job(url="https://example.com/b", title="Office Manager")], None),
+        ("lever:dead", [], RuntimeError("board gone")),
+    ]
+    real = cli.sources.fetch_all
+    cli.sources.fetch_all = lambda config, only=None: iter(batches)
+    try:
+        with sandbox():
+            out = run(["ingest"])
+            assert "+ greenhouse:acme: 2 new / 2 listings" in out, out
+            assert "! lever:dead: RuntimeError: board gone" in out, out
+            with cli.Database() as d:
+                rows = {r["url"]: r for r in d.conn.execute("SELECT * FROM jobs")}
+                assert rows["https://example.com/a"]["score"] >= FIXTURE_CONFIG["min_score"]
+                assert rows["https://example.com/b"]["score"] < FIXTURE_CONFIG["min_score"]
+                d.jobs.set_status(rows["https://example.com/a"]["id"], "applied")
+                d.commit()
+
+            out = run(["ingest"])  # same listings again
+            assert "0 new / 2 listings" in out, out
+            with cli.Database() as d:
+                assert d.conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 2
+                status = d.conn.execute(
+                    "SELECT status FROM jobs WHERE url = 'https://example.com/a'").fetchone()[0]
+                assert status == "applied", "a re-ingest must not reset what you applied to"
+    finally:
+        cli.sources.fetch_all = real
+
+
+@check("rescore re-applies the current config to every stored listing")
+def _rescore():
+    with sandbox(seed=[job(url="https://example.com/a", _score=0)]):
+        assert "rescored 1 listings" in run(["rescore"])
+        with cli.Database() as d:
+            assert d.conn.execute("SELECT score FROM jobs").fetchone()[0] >= 10
+        stricter = {**FIXTURE_CONFIG, "keywords": {"boost": {}, "block": ["engineer"]}}
+        cli.load_config = lambda *a, **k: stricter
+        run(["rescore"])
+        with cli.Database() as d:
+            assert d.conn.execute("SELECT score FROM jobs").fetchone()[0] < 0
+
 def main() -> int:
     failures = 0
     for name, fn in CHECKS:

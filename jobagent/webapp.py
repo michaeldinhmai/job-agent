@@ -23,9 +23,12 @@ from flask import Flask, Response, jsonify, request
 from . import cli, matcher
 from . import locations as geo
 from . import salary as sal
-from .db import ROOT, STATUSES, Database
+from .db import ENGAGED, ROOT, STATUSES, Database
 
 STALE_DAYS = 30
+# An application with no movement after this long is worth a nudge.
+FOLLOW_UP_DAYS = 14
+PIPELINE_COLUMNS = (*ENGAGED, "rejected")
 
 
 def _posted_days_ago(posted_at: str | None) -> int | None:
@@ -91,6 +94,222 @@ def _safe_load_config() -> tuple[dict | None, tuple | None]:
         }), 400)
 
 
+# ---------- settings (setup screen + settings tab) ----------
+#
+# The form edits only the fields listed here; everything else in config.json /
+# profile.json (workday/comeet/rss source objects, role_families, _notes, ...)
+# is read, left alone, and written back untouched. Paths are dotted keys into
+# the JSON. The same spec drives validation here and form rendering in app.js.
+
+PROFILE_PATH = ROOT / "profile.json"
+_YES_NO = ["Yes", "No"]
+
+SETTINGS_FIELDS = [
+    # (file, path, type, label, help, section)
+    ("config", "titles.include", "list", "Target job titles",
+     "One per line. A listing must contain one of these in its title.", "Search"),
+    ("config", "titles.exclude", "list", "Never show titles containing",
+     "One per line, e.g. intern.", "Search"),
+    ("config", "keywords.boost", "weights", "Keyword weights",
+     "One per line as keyword: weight. Positive ranks higher, negative ranks lower.", "Search"),
+    ("config", "keywords.block", "list", "Reject listings mentioning",
+     "One per line, e.g. commission only.", "Search"),
+    ("config", "companies.exclude", "list", "Companies to hide", "One per line.", "Search"),
+    ("config", "min_score", "int", "Minimum match score",
+     "Listings below this are hidden by default.", "Search"),
+    ("config", "locations.united_states_only", "bool", "US listings only", "", "Location"),
+    ("config", "locations.unknown_ok", "bool", "Keep listings with no location", "", "Location"),
+    ("config", "locations.local_cities", "list", "Local cities",
+     "One per line. If set, only remote jobs or jobs in these cities are kept.", "Location"),
+    ("config", "sources.greenhouse", "list", "Greenhouse boards",
+     "Company slug from job-boards.greenhouse.io/<slug>", "Sources"),
+    ("config", "sources.lever", "list", "Lever boards", "Slug from jobs.lever.co/<slug>", "Sources"),
+    ("config", "sources.ashby", "list", "Ashby boards", "Slug from jobs.ashbyhq.com/<slug>", "Sources"),
+    ("config", "sources.smartrecruiters", "list", "SmartRecruiters boards",
+     "Case-sensitive slug from jobs.smartrecruiters.com/<slug>", "Sources"),
+    ("config", "sources.recruitee", "list", "Recruitee boards",
+     "Subdomain from <slug>.recruitee.com", "Sources"),
+    ("config", "sources.workable", "list", "Workable boards",
+     "Slug from apply.workable.com/<slug>", "Sources"),
+    ("config", "sources.remoteok", "bool", "Include RemoteOK feed",
+     "Broad feed: more listings, more noise.", "Sources"),
+    ("profile", "name.first", "text", "First name", "", "Profile"),
+    ("profile", "name.last", "text", "Last name", "", "Profile"),
+    ("profile", "email", "text", "Email", "", "Profile"),
+    ("profile", "phone.number", "text", "Phone", "", "Profile"),
+    ("profile", "address.city", "text", "City", "", "Profile"),
+    ("profile", "address.state", "text", "State", "", "Profile"),
+    ("profile", "linkedin", "text", "LinkedIn URL", "", "Profile"),
+    ("profile", "resume_path", "text", "Resume file (.docx)",
+     "Full path on this computer, e.g. C:\\Users\\you\\resume.docx", "Profile"),
+    ("profile", "questions.work_authorization_us", _YES_NO, "Authorized to work in the US?", "",
+     "Application answers"),
+    ("profile", "questions.require_sponsorship", _YES_NO, "Need visa sponsorship?", "",
+     "Application answers"),
+    ("profile", "questions.willing_to_relocate", _YES_NO, "Willing to relocate?", "",
+     "Application answers"),
+    ("profile", "questions.remote_ok", "bool", "Open to remote work", "", "Application answers"),
+]
+_FIELD_TYPES = {(f, p): t for f, p, t, *_ in SETTINGS_FIELDS}
+# Identity fields in profile.example.json hold placeholders ("Your", "you@example.com");
+# a fresh profile starts with them blank rather than pre-filled with fake data.
+_PROFILE_PLACEHOLDERS = ("name.first", "name.last", "email", "phone.number",
+                         "linkedin", "resume_path")
+
+
+def _settings_paths() -> dict:
+    return {"config": cli.CONFIG_PATH, "profile": PROFILE_PATH}
+
+
+def _get_path(d: dict, path: str):
+    for key in path.split("."):
+        if not isinstance(d, dict) or key not in d:
+            return None
+        d = d[key]
+    return d
+
+
+def _set_path(d: dict, path: str, value) -> None:
+    *parents, last = path.split(".")
+    for key in parents:
+        if not isinstance(d.get(key), dict):
+            d[key] = {}
+        d = d[key]
+    d[last] = value
+
+
+def _strip_examples(obj):
+    """Drop the example.json placeholders ("example-company-board-slug", ...)
+    so a first-run form starts empty instead of pre-filled with fake values."""
+    if isinstance(obj, dict):
+        return {k: _strip_examples(v) for k, v in obj.items() if "example" not in k}
+    if isinstance(obj, list):
+        return [_strip_examples(v) for v in obj if "example" not in json.dumps(v)]
+    return obj
+
+
+def _load_settings_file(which: str) -> tuple[dict, bool]:
+    """(data, exists). Falls back to the .example.json template, placeholders
+    stripped, when the real file hasn't been created yet."""
+    path = _settings_paths()[which]
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8")), True
+    example = path.with_name(path.stem + ".example.json")
+    data = _strip_examples(json.loads(example.read_text(encoding="utf-8")))
+    if which == "profile":
+        for p in _PROFILE_PLACEHOLDERS:
+            _set_path(data, p, "")
+    return data, False
+
+
+def _validate_field(kind, value):
+    """Return the cleaned value or raise ValueError."""
+    if kind == "list":
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            raise ValueError("must be a list of text values")
+        return [v.strip() for v in value if v.strip()]
+    if kind == "weights":
+        if not isinstance(value, dict) or not all(
+                isinstance(k, str) and type(v) is int for k, v in value.items()):
+            raise ValueError("must map keywords to whole-number weights")
+        return {k.strip(): v for k, v in value.items() if k.strip()}
+    if kind == "int":
+        if type(value) is not int:
+            raise ValueError("must be a whole number")
+        return value
+    if kind == "bool":
+        if not isinstance(value, bool):
+            raise ValueError("must be true or false")
+        return value
+    if kind == "text":
+        if not isinstance(value, str):
+            raise ValueError("must be text")
+        return value.strip()
+    if isinstance(kind, list):  # fixed choices
+        if value not in kind:
+            raise ValueError(f"must be one of {kind}")
+        return value
+    raise ValueError("unknown field type")
+
+
+def _write_json_atomic(path: Path, data: dict) -> None:
+    # Write-then-rename so a crash mid-write can't leave a half-written config.
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+@app.get("/api/settings")
+def api_settings_get():
+    files = {w: _load_settings_file(w) for w in ("config", "profile")}
+    return jsonify({
+        "configured": all(exists for _, exists in files.values()),
+        "fields": [{"file": f, "path": p, "type": t, "label": label, "help": help_,
+                    "section": section, "value": _get_path(files[f][0], p)}
+                   for f, p, t, label, help_, section in SETTINGS_FIELDS],
+    })
+
+
+@app.put("/api/settings")
+def api_settings_put():
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"error": "expected a JSON object"}), 400
+    errors, updates = {}, {"config": {}, "profile": {}}
+    for which in ("config", "profile"):
+        values = body.get(which) or {}
+        if not isinstance(values, dict):
+            return jsonify({"error": f"{which} must be an object"}), 400
+        for path, value in values.items():
+            kind = _FIELD_TYPES.get((which, path))
+            if kind is None:
+                errors[f"{which}.{path}"] = "not an editable setting"
+                continue
+            try:
+                updates[which][path] = _validate_field(kind, value)
+            except ValueError as e:
+                errors[f"{which}.{path}"] = str(e)
+    if errors:
+        return jsonify({"error": "some settings are invalid", "fields": errors}), 400
+
+    for which, values in updates.items():
+        if not values:
+            continue
+        data, _ = _load_settings_file(which)
+        for path, value in values.items():
+            _set_path(data, path, value)
+        _write_json_atomic(_settings_paths()[which], data)
+
+    warnings = []
+    resume = updates["profile"].get("resume_path")
+    if resume and not Path(resume).is_file():
+        warnings.append("Resume file not found at that path; Tailor and Apply need it.")
+    if updates["config"]:
+        warnings.append("Search rules changed: run Rescore to re-rank stored listings.")
+    return jsonify({"ok": True, "warnings": warnings})
+
+
+@app.get("/api/boards/find")
+def api_boards_find():
+    from . import sources
+
+    company = (request.args.get("company") or "").strip()
+    if not company or len(company) > 100:
+        return jsonify({"error": "enter a company name (up to 100 characters)"}), 400
+    return jsonify({"company": company, "boards": sources.find_boards(company)})
+
+
+@app.get("/api/settings/suggestions")
+def api_settings_suggestions():
+    config, _ = _load_settings_file("config")
+    statuses = (*matcher.KEPT, *matcher.DISMISSED)
+    with Database() as d:
+        rows = [(r["status"], r["title"]) for r in d.jobs.by_statuses(statuses)]
+    boost = config.get("keywords", {}).get("boost", {})
+    return jsonify({"suggestions": matcher.suggest_weights(rows, boost),
+                    "triaged": len(rows)})
+
+
 def _run_cli(*args: str, timeout: int = 120) -> dict:
     """Run `python -m jobagent <args>` and capture the result. Blocking —
     only for commands that finish in seconds (ingest/rescore/digest/schedule).
@@ -145,6 +364,7 @@ def api_status():
         # thing shown — the raw ingest keeps everything for auditing, but
         # that's not what you want staring at you by default.
         "min_score": None if err else config.get("min_score", 0),
+        "configured": not err and PROFILE_PATH.exists(),
     })
 
 
@@ -163,6 +383,26 @@ def api_jobs_list():
             limit=request.args.get("limit", default=300, type=int),
         )
     return jsonify([job_to_dict(r) for r in rows])
+
+
+@app.get("/api/pipeline")
+def api_pipeline():
+    """Everything you've engaged with, for the kanban board. `follow_up` flags
+    applications still sitting in `applied` FOLLOW_UP_DAYS after you applied.
+    ponytail: keyed off applied_at only; a per-status changed_at column would
+    let interviewing/offer cards nag too."""
+    with Database() as d:
+        rows = d.jobs.by_statuses(PIPELINE_COLUMNS)
+    jobs = []
+    for r in rows:
+        j = job_to_dict(r)
+        j.pop("description", None)  # the board never shows it; keep the payload small
+        days = _posted_days_ago(r["applied_at"])
+        j["days_since_applied"] = days
+        j["follow_up"] = r["status"] == "applied" and days is not None and days >= FOLLOW_UP_DAYS
+        jobs.append(j)
+    return jsonify({"columns": list(PIPELINE_COLUMNS), "follow_up_days": FOLLOW_UP_DAYS,
+                    "jobs": jobs})
 
 
 @app.get("/api/jobs/filter-options")
@@ -427,13 +667,13 @@ def api_export_csv():
     def is_remote(r) -> bool:
         return geo.remote_label(r["city"], r["state"], r["country"]) is not None
 
-    def is_dfw(r) -> bool:
+    def is_local(r) -> bool:
         return bool(r["city"]) and r["city"].lower() in local_cities
 
-    # Remote-or-DFW rows first (score is already the primary filter — this
+    # Remote-or-local-city rows first (score is already the primary filter — this
     # is a display convenience, not a second gate), score descending within
     # each group.
-    rows = sorted(rows, key=lambda r: (0 if (is_remote(r) or is_dfw(r)) else 1, -r["score"]))
+    rows = sorted(rows, key=lambda r: (0 if (is_remote(r) or is_local(r)) else 1, -r["score"]))
 
     buf = io.StringIO()
     writer = csv.writer(buf)

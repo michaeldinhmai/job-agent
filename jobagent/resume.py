@@ -45,23 +45,22 @@ STOPWORDS = {
 
 # Terms worth flagging even if they appear only once — the vocabulary of this
 # job family, where a single mention still signals a real requirement.
-# Packaged default (presales/technical-account-management/cloud vocabulary);
-# override with config.json's "resume_analysis.vocab" for a different field.
+# Packaged default: general workplace and widely used tools vocabulary that
+# shows up across most professional job descriptions. Override with
+# config.json's "resume_analysis.vocab" for the terms of your own field.
 DEFAULT_VOCAB = {
-    "pre-sales", "presales", "post-sales", "poc", "proof of concept", "rfp",
-    "rfi", "demo", "demonstration", "discovery", "technical win", "quota",
-    "pipeline", "stakeholder", "enterprise", "saas", "customer-facing",
-    "solution design", "architecture", "onboarding", "implementation",
-    "migration", "integration", "api", "rest", "graphql", "sdk", "webhook",
-    "python", "sql", "java", "javascript", "typescript", "go", "bash",
-    "kubernetes", "docker", "terraform", "linux", "networking",
-    "aws", "azure", "gcp", "cloud", "hybrid cloud", "on-prem",
-    "snowflake", "databricks", "kafka", "spark", "airflow", "postgres",
-    "observability", "monitoring", "security", "compliance", "sso", "saml",
-    "llm", "genai", "generative ai", "rag", "inference", "fine-tuning",
-    "machine learning", "deep learning", "pytorch", "tensorflow", "cuda",
-    "gpu", "nim", "nemo", "triton", "vllm", "agentic", "multi-agent",
-    "mlops", "data pipeline", "etl", "salesforce", "crm",
+    # working style / scope
+    "stakeholder", "cross-functional", "customer-facing", "leadership",
+    "mentoring", "budget", "roadmap", "strategy", "kpi", "okr", "reporting",
+    "presentation", "negotiation", "project management", "agile", "scrum",
+    "process improvement", "compliance", "vendor management", "forecasting",
+    "onboarding", "training", "documentation",
+    # common tools and platforms
+    "excel", "sql", "python", "tableau", "power bi", "salesforce", "crm",
+    "erp", "sap", "jira", "confluence", "hubspot", "google analytics",
+    "figma", "adobe", "microsoft 365", "aws", "azure", "gcp", "cloud",
+    "api", "saas", "security", "data analysis", "automation", "ai",
+    "machine learning",
 }
 
 TOKEN_RE = re.compile(r"[a-z0-9][a-z0-9+#./-]*")
@@ -80,7 +79,10 @@ def read_docx(path: str | Path) -> str:
 
 
 def _tokens(text: str) -> list[str]:
-    return TOKEN_RE.findall(text.lower())
+    # TOKEN_RE keeps inner "." and "/" so "node.js" and "ci/cd" survive, but
+    # that also glued sentence-ending periods on ("forecasting."), so a term
+    # at the end of a sentence never matched the vocab or its other mentions.
+    return [t for t in (m.rstrip("./-") for m in TOKEN_RE.findall(text.lower())) if t]
 
 
 def _phrases(text: str) -> Counter:

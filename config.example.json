@@ -49,7 +49,7 @@
     "unknown_ok": true,
     "local_cities": [],
     "_notes": "The location classifier (jobagent/locations.py) is US-focused today — city/state/country parsing assumes US addresses. It still won't reject listings from other countries if unknown_ok is true; it just won't structure their location as finely.",
-    "_local_cities_notes": "Optional hard requirement: if this list is non-empty, a listing is rejected outright unless it's remote-eligible OR its parsed city matches one of these exactly (case-insensitive) — e.g. [\"Dallas\", \"Fort Worth\", \"Plano\"] for a Dallas-metro-or-remote search. Leave empty to disable (no city restriction, matching current behavior)."
+    "_local_cities_notes": "Optional hard requirement: if this list is non-empty, a listing is rejected outright unless it's remote-eligible OR its parsed city matches one of these exactly (case-insensitive) — e.g. [\"Chicago\", \"Evanston\", \"Oak Park\"] for a Chicago-area-or-remote search. Leave empty to disable (no city restriction, matching current behavior)."
   },
 
   "min_score": 10,
@@ -81,7 +81,7 @@
   },
 
   "role_families": {
-    "_notes": "Used only by `find-hm` to pick department search keywords for the hiring-manager X-ray search. Optional — if omitted, cli.py falls back to a packaged default tuned for a presales/technical-account-management job search (see DEFAULT_ROLE_FAMILIES in jobagent/cli.py). Override with your own career-track taxonomy below.",
+    "_notes": "Used only by `find-hm` to pick department search keywords for the hiring-manager X-ray search. Optional — if omitted, cli.py falls back to a packaged broad cross-industry default (see DEFAULT_ROLE_FAMILIES in jobagent/cli.py). Override with your own career-track taxonomy below.",
     "families": [
       {
         "name": "ExampleTrack",
@@ -93,7 +93,7 @@
   },
 
   "resume_analysis": {
-    "_notes": "Used by the `tailor` command / dashboard's Tailor button to flag high-value JD terms even when they appear only once. Optional — if omitted, resume.py falls back to a packaged default vocabulary tuned for presales/tech/cloud roles (see DEFAULT_VOCAB in jobagent/resume.py). Override with vocabulary for your own field (e.g. clinical terms for healthcare, GAAP/audit terms for finance).",
+    "_notes": "Used by the `tailor` command / dashboard's Tailor button to flag high-value JD terms even when they appear only once. Optional — if omitted, resume.py falls back to a packaged general-workplace vocabulary (see DEFAULT_VOCAB in jobagent/resume.py). Override with vocabulary for your own field (e.g. clinical terms for healthcare, GAAP/audit terms for finance).",
     "vocab": ["example-field-specific-term"]
   }
 }

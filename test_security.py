@@ -60,8 +60,14 @@ def _csrf_allows_same_origin():
 
 @check("read-only GETs are not blocked cross-origin")
 def _csrf_ignores_reads():
-    client = webapp.app.test_client()
-    resp = client.get("/api/status", headers={"Origin": "https://evil.example.com"})
+    real = webapp.Database
+    with tempfile.TemporaryDirectory() as tmp:
+        webapp.Database = lambda *a, **k: Database(Path(tmp) / "t.db")
+        try:
+            client = webapp.app.test_client()
+            resp = client.get("/api/status", headers={"Origin": "https://evil.example.com"})
+        finally:
+            webapp.Database = real
     assert resp.status_code != 403, "GET should not be CSRF-blocked"
 
 
