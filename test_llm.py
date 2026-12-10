@@ -6,12 +6,16 @@ shape and error mapping are checked without spending anything.
 """
 
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
 
 import anthropic
 import httpx2
+import keyring
+import keyring.backend
+import keyring.errors
 import openai
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -186,9 +190,31 @@ def malformed_model_output_is_an_error_not_a_crash():
 
 # ---------- dashboard endpoints ----------
 
+class MemoryKeyring(keyring.backend.KeyringBackend):
+    """Stands in for the OS credential store so tests never touch the real one."""
+    priority = 1
+
+    def __init__(self):
+        super().__init__()
+        self.store = {}
+
+    def get_password(self, service, user):
+        return self.store.get((service, user))
+
+    def set_password(self, service, user, password):
+        self.store[(service, user)] = password
+
+    def delete_password(self, service, user):
+        if self.store.pop((service, user), None) is None:
+            raise keyring.errors.PasswordDeleteError(user)
+
+
 def sandbox(fn):
     def run():
         real = webapp.Database, llm.KEY_PATH, webapp._resume_text, webapp.cli.load_config
+        real_ring = keyring.get_keyring()
+        saved_env = {v["env"]: os.environ.pop(v["env"], None) for v in llm.PROVIDERS.values()}
+        keyring.set_keyring(MemoryKeyring())
         with tempfile.TemporaryDirectory() as tmp:
             webapp.Database = lambda *a, **k: Database(Path(tmp) / "t.db")
             llm.KEY_PATH = Path(tmp) / "llm.json"
@@ -204,6 +230,10 @@ def sandbox(fn):
                 fn(client, jid)
             finally:
                 webapp.Database, llm.KEY_PATH, webapp._resume_text, webapp.cli.load_config = real
+                keyring.set_keyring(real_ring)
+                for k, v in saved_env.items():
+                    if v is not None:
+                        os.environ[k] = v
     run.__name__ = fn.__name__
     return run
 
@@ -218,6 +248,37 @@ def key_is_saved_masked_and_forgotten(client, jid):
     assert s["key_hint"] == "…abcd" and s["model"] == "gpt-5.5" and KEY not in json.dumps(s)
     assert client.put("/api/llm", json={"provider": "x", "api_key": KEY}).status_code == 400
     assert client.delete("/api/llm").get_json()["configured"] is False
+    assert not llm.KEY_PATH.exists()
+
+
+@check
+@sandbox
+def key_lives_in_credential_store_not_in_llm_json(client, jid):
+    client.put("/api/llm", json={"provider": "openai", "api_key": KEY})
+    assert KEY not in llm.KEY_PATH.read_text(encoding="utf-8")
+    assert keyring.get_password(llm.KEYRING_SERVICE, "openai") == KEY
+    client.delete("/api/llm")
+    assert keyring.get_password(llm.KEYRING_SERVICE, "openai") is None
+
+
+@check
+@sandbox
+def environment_variable_works_without_saving(client, jid):
+    os.environ["ANTHROPIC_API_KEY"] = KEY
+    try:
+        s = client.get("/api/llm").get_json()
+        assert s["configured"] and s["provider"] == "anthropic", s
+    finally:
+        del os.environ["ANTHROPIC_API_KEY"]
+
+
+@check
+@sandbox
+def no_credential_store_gives_a_clear_message(client, jid):
+    from keyring.backends import fail
+    keyring.set_keyring(fail.Keyring())
+    r = client.put("/api/llm", json={"provider": "openai", "api_key": KEY})
+    assert r.status_code == 400 and "environment variable" in r.get_json()["error"]
     assert not llm.KEY_PATH.exists()
 
 

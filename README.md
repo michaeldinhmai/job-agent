@@ -183,9 +183,11 @@ run `python -m jobagent digest` from cron instead.
     appears in the dashboard. A Claude or ChatGPT **subscription doesn't
     include an API key**; keys come from a separate pay-per-use developer
     account ([Claude](https://console.anthropic.com/settings/keys),
-    [OpenAI](https://platform.openai.com/api-keys)). The key is saved in
-    `llm.json` on your computer (git-ignored) and the dashboard only ever
-    shows its last four characters. Your resume and the job description are
+    [OpenAI](https://platform.openai.com/api-keys)). The key is kept in
+    your computer's credential store (Windows Credential Manager, macOS
+    Keychain, or the Linux keyring), never in a file, and the dashboard only
+    ever shows its last four characters. If you'd rather not save it, set
+    `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` before starting job-agent. Your resume and the job description are
     sent to the provider you pick.
   - *Without a key:* click **Copy prompt** and paste it into a chat at
     claude.ai or chatgpt.com. This works with a normal subscription.
@@ -232,8 +234,9 @@ are git-ignored, so your copies never get committed:
   **Never passwords.**
 - **variants.json**: approved building blocks for tailored resumes (see
   Resume tools). Edited by hand.
-- **llm.json**: your AI provider, model and API key, if you saved one for
-  AI summary & resume match. Delete it, or click **Forget API key**, to remove it.
+- **llm.json**: which AI provider and model you chose for AI summary &
+  resume match. The API key itself is in your computer's credential store;
+  click **Forget API key** to remove both.
 
 ### How scoring works
 

@@ -625,16 +625,16 @@ def api_llm_put():
     from . import llm
     try:
         settings = llm.validate_settings(request.get_json(silent=True) or {})
+        llm.save_settings(settings, _write_json_atomic)
     except llm.LLMError as e:
         return jsonify({"error": llm.message(e.code)}), 400
-    _write_json_atomic(llm.KEY_PATH, settings)
     return jsonify(llm.public_settings())
 
 
 @app.delete("/api/llm")
 def api_llm_delete():
     from . import llm
-    llm.KEY_PATH.unlink(missing_ok=True)
+    llm.forget_settings()
     return jsonify(llm.public_settings())
 
 

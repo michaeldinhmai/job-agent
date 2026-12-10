@@ -15,16 +15,24 @@ introduces that isn't in your resume is flagged for you to check.
 from __future__ import annotations
 
 import json
+import os
 import re
 
 from .db import ROOT
 
+# llm.json holds the chosen provider and model only. The API key itself goes
+# in the operating system's credential store (Windows Credential Manager,
+# macOS Keychain, the Linux Secret Service), never in a file. Where there's no
+# credential store, the provider's usual environment variable works instead.
 KEY_PATH = ROOT / "llm.json"
+KEYRING_SERVICE = "job-agent"
 PROVIDERS = {
     "anthropic": {"label": "Claude", "default_model": "claude-opus-5-5",
-                  "key_url": "https://console.anthropic.com/settings/keys"},
+                  "key_url": "https://console.anthropic.com/settings/keys",
+                  "env": "ANTHROPIC_API_KEY"},
     "openai": {"label": "OpenAI", "default_model": "gpt-5.5",
-               "key_url": "https://platform.openai.com/api-keys"},
+               "key_url": "https://platform.openai.com/api-keys",
+               "env": "OPENAI_API_KEY"},
 }
 MAX_JD_CHARS = 30_000      # a JD longer than this is almost all boilerplate
 MAX_RESUME_CHARS = 20_000
@@ -88,6 +96,8 @@ MESSAGES = {
     "bad_provider": "Choose Claude or OpenAI.",
     "bad_key_format": "Paste the whole API key (no spaces).",
     "bad_model": "The model must be a model id, like claude-opus-5-5 or gpt-5.5.",
+    "no_keychain": ("This computer has no secure place to keep the key. Set the ANTHROPIC_API_KEY "
+                    "or OPENAI_API_KEY environment variable instead, then restart job-agent."),
 }
 
 
@@ -106,11 +116,56 @@ def message(code: str, provider: str | None = None) -> str:
 
 # ---------- key storage ----------
 
+def _stored_key(provider: str) -> str | None:
+    import keyring
+    from keyring.errors import KeyringError
+
+    try:
+        key = keyring.get_password(KEYRING_SERVICE, provider)
+    except KeyringError:
+        key = None
+    return key or os.environ.get(PROVIDERS[provider]["env"]) or None
+
+
 def load_settings() -> dict | None:
-    if not KEY_PATH.exists():
+    """Provider, model and key, or None if no key is set up."""
+    data = json.loads(KEY_PATH.read_text(encoding="utf-8")) if KEY_PATH.exists() else {}
+    provider = data.get("provider")
+    if provider not in PROVIDERS:
+        # Nothing saved: an environment variable alone is enough.
+        provider = next((p for p, v in PROVIDERS.items() if os.environ.get(v["env"])), None)
+        if not provider:
+            return None
+    key = _stored_key(provider)
+    if not key:
         return None
-    data = json.loads(KEY_PATH.read_text(encoding="utf-8"))
-    return data if data.get("provider") in PROVIDERS and data.get("api_key") else None
+    return {"provider": provider, "api_key": key,
+            "model": data.get("model") or PROVIDERS[provider]["default_model"]}
+
+
+def save_settings(settings: dict, write_json) -> None:
+    """Key into the credential store, provider and model into llm.json.
+    Raises LLMError("no_keychain") if there's no credential store."""
+    import keyring
+    from keyring.errors import KeyringError
+
+    try:
+        keyring.set_password(KEYRING_SERVICE, settings["provider"], settings["api_key"])
+    except KeyringError:
+        raise LLMError("no_keychain") from None
+    write_json(KEY_PATH, {"provider": settings["provider"], "model": settings["model"]})
+
+
+def forget_settings() -> None:
+    import keyring
+    from keyring.errors import KeyringError
+
+    for provider in PROVIDERS:
+        try:
+            keyring.delete_password(KEYRING_SERVICE, provider)
+        except KeyringError:  # not stored, or no credential store
+            pass
+    KEY_PATH.unlink(missing_ok=True)
 
 
 def public_settings() -> dict:
