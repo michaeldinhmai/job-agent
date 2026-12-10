@@ -170,6 +170,17 @@ async function showJobDetail(id) {
     <div class="field"><label>Hiring manager</label>
       <input id="edit-hm" value="${escapeHtml(j.hiring_manager)}" placeholder="Name, once you find one">
     </div>
+    <div class="field"><label>Next step</label>
+      <div class="next-step-row">
+        <input id="edit-next-step" value="${escapeHtml(j.next_step)}" placeholder="e.g. Phone screen with recruiter" maxlength="200">
+        <input id="edit-next-step-at" type="date" value="${escapeHtml(j.next_step_at)}" aria-label="Next step date">
+      </div>
+    </div>
+    <div class="field"><label>Notes &amp; history</label>
+      <div class="note-row"><input id="new-note" placeholder="Add a note: who you talked to, what's next" maxlength="2000">
+        <button type="button" id="add-note">Add note</button></div>
+      <ul id="timeline" class="timeline"></ul>
+    </div>
     <div class="field"><label>Resume used</label><div>${escapeHtml(j.resume_path) || "(none tailored yet)"}</div></div>
     <div class="field"><label>Description</label><pre class="desc">${escapeHtml(j.description)}</pre></div>
     <div id="job-tool-result" class="field"></div>
@@ -179,23 +190,39 @@ async function showJobDetail(id) {
       <button id="run-tailor">Tailor gap-report</button>
       <button id="run-findhm">Find hiring manager</button>
       <button id="run-apply">Pre-fill application</button>
-      <button class="primary" id="save-job-hm">Save hiring manager</button>
+      <button class="primary" id="save-job-hm">Save</button>
       <button class="danger" id="delete-job">Delete</button>
       <button class="close-x">Close</button>
     </div>
   `);
 
   const resultBox = document.getElementById("job-tool-result");
+  loadTimeline(id);
+  document.getElementById("add-note").addEventListener("click", async () => {
+    const input = document.getElementById("new-note");
+    if (!input.value.trim()) return;
+    await fetch(`/api/jobs/${id}/notes`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: input.value.trim() }),
+    });
+    input.value = "";
+    loadTimeline(id);
+  });
 
   document.getElementById("save-job-hm").addEventListener("click", async () => {
     await fetch(`/api/jobs/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ hiring_manager: document.getElementById("edit-hm").value.trim() }),
+      body: JSON.stringify({
+        hiring_manager: document.getElementById("edit-hm").value.trim(),
+        next_step: document.getElementById("edit-next-step").value.trim(),
+        next_step_at: document.getElementById("edit-next-step-at").value,
+      }),
     });
     closeModal();
     loadJobs();
     loadFilterOptions();
+    if (document.getElementById("pipeline-tab").classList.contains("active")) loadPipeline();
   });
 
   document.getElementById("delete-job").addEventListener("click", async () => {
@@ -577,6 +604,40 @@ document.getElementById("action-schedule-off").addEventListener("click", async (
   loadScheduleStatus();
 });
 
+// ---------- notes & history ----------
+async function loadTimeline(id) {
+  const list = document.getElementById("timeline");
+  if (!list) return;
+  const events = await (await fetch(`/api/jobs/${id}/timeline`)).json();
+  list.innerHTML = events.map(e => `
+    <li class="${e.kind}">
+      <small>${escapeHtml(new Date(e.at).toLocaleString())}</small>
+      ${e.kind === "status" ? `Moved to <span class="badge ${escapeHtml(e.text)}">${escapeHtml(e.text)}</span>`
+                            : escapeHtml(e.text)}
+      ${e.kind === "note" ? `<button type="button" class="note-delete" data-note="${e.id}" aria-label="Delete note">&times;</button>` : ""}
+    </li>`).join("") || `<li class="empty">No notes yet. Status changes are recorded here automatically.</li>`;
+  list.querySelectorAll(".note-delete").forEach(b => b.addEventListener("click", async () => {
+    if (!confirm("Delete this note?")) return;
+    await fetch(`/api/jobs/${id}/notes/${b.dataset.note}`, { method: "DELETE" });
+    loadTimeline(id);
+  }));
+}
+
+async function loadFunnel() {
+  const data = await (await fetch("/api/pipeline/funnel")).json();
+  const pct = (n, d) => d ? `${Math.round(100 * n / d)}%` : "—";
+  const table = (title, groups) => `
+    <table class="funnel-table"><thead><tr><th>${title}</th><th>Applied</th><th>Interview</th><th>Offer</th></tr></thead>
+    <tbody>${groups.map(g => `<tr><td>${escapeHtml(g.name)}</td><td>${g.applied}</td>
+      <td>${g.interviewed} <small>(${pct(g.interviewed, g.applied)})</small></td>
+      <td>${g.offers} <small>(${pct(g.offers, g.applied)})</small></td></tr>`).join("")}</tbody></table>`;
+  document.getElementById("funnel-tables").innerHTML = data.total.length
+    ? table("Overall", data.total) + table("By source", data.by_source) + table("By match score", data.by_score)
+    : `<p class="pipeline-hint">Nothing yet: this fills in once you mark listings as applied.</p>`;
+}
+
+const DUE_LABEL = { overdue: "Overdue", today: "Today", soon: "Coming up" };
+
 // ---------- pipeline board ----------
 async function setStatus(id, status) {
   // Only a canonical positive integer id ever reaches the URL.
@@ -596,6 +657,7 @@ async function setStatus(id, status) {
 let draggedJobId = null;
 
 async function loadPipeline() {
+  loadFunnel();
   const data = await (await fetch("/api/pipeline")).json();
   document.getElementById("follow-up-days").textContent = data.follow_up_days;
   const board = document.getElementById("pipeline-board");
@@ -604,10 +666,13 @@ async function loadPipeline() {
     return `<div class="pipeline-col" data-status="${col}">
       <h3><span class="badge ${col}">${col}</span> <span class="count">${cards.length}</span></h3>
       ${cards.map(j => `
-        <div class="pipeline-card${j.follow_up ? " follow-up" : ""}" draggable="true" data-id="${j.id}">
+        <div class="pipeline-card${j.follow_up ? " follow-up" : ""}${j.next_step_due ? " due-" + j.next_step_due : ""}" draggable="true" data-id="${j.id}">
           <div class="card-title">${escapeHtml(j.title)}</div>
           <div class="card-meta">${escapeHtml(j.company) || "—"}${j.salary_label ? " · " + escapeHtml(j.salary_label) : ""}</div>
           ${j.days_since_applied != null ? `<div class="card-meta">applied ${j.days_since_applied}d ago</div>` : ""}
+          ${j.next_step || j.next_step_at ? `<div class="card-next ${j.next_step_due || ""}">
+            ${j.next_step_due ? `<b>${DUE_LABEL[j.next_step_due]}:</b> ` : "Next: "}${escapeHtml(j.next_step) || "next step"}${j.next_step_at ? ` · ${escapeHtml(new Date(j.next_step_at + "T00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" }))}` : ""}
+          </div>` : ""}
           ${j.follow_up ? `<div class="card-flag">Follow up</div>` : ""}
         </div>`).join("") || `<div class="pipeline-empty">Nothing here yet</div>`}
     </div>`;
