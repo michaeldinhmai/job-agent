@@ -69,8 +69,39 @@ Answer with these headings: Summary, Must-haves, Nice-to-haves, Suggested rewrit
 """
 
 
+# What the dashboard shows for each failure. The browser only ever gets one of
+# these fixed sentences, picked by code, never exception text. {provider} is
+# the provider's label ("Claude" or "OpenAI").
+MESSAGES = {
+    "no_key": "No API key set up.",
+    "bad_key": "{provider} rejected the API key. Check it, or replace it.",
+    "forbidden": "This API key isn't allowed to use that model.",
+    "unknown_model": "{provider} doesn't recognise that model, or this key can't use it.",
+    "rate_limit": "{provider}'s rate limit was hit, or the account is out of credit. Try again in a minute.",
+    "unreachable": "Couldn't reach {provider}. Check your internet connection.",
+    "server_error": "{provider} returned an error. Try again later.",
+    "refused": "{provider} declined this request.",
+    "cut_off": "The answer was cut off. Try again.",
+    "bad_format": "The model's answer wasn't in the expected format. Try again.",
+    "incomplete": "The model's answer was incomplete. Try again.",
+    # Saving settings
+    "bad_provider": "Choose Claude or OpenAI.",
+    "bad_key_format": "Paste the whole API key (no spaces).",
+    "bad_model": "The model must be a model id, like claude-opus-5-5 or gpt-5.5.",
+}
+
+
 class LLMError(Exception):
-    """A failure worth showing the user as-is (bad key, rate limit, ...)."""
+    """A failure the user should hear about. `code` is a key of MESSAGES."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def message(code: str, provider: str | None = None) -> str:
+    label = PROVIDERS.get(provider, {}).get("label", "The AI provider")
+    return MESSAGES.get(code, "AI match failed. Try again later.").format(provider=label)
 
 
 # ---------- key storage ----------
@@ -97,13 +128,13 @@ def public_settings() -> dict:
 def validate_settings(body: dict) -> dict:
     provider = body.get("provider")
     if provider not in PROVIDERS:
-        raise ValueError(f"provider must be one of {sorted(PROVIDERS)}")
+        raise LLMError("bad_provider")
     key = body.get("api_key")
     if not isinstance(key, str) or not 10 <= len(key.strip()) <= 400 or any(c.isspace() for c in key.strip()):
-        raise ValueError("paste the whole API key (no spaces)")
+        raise LLMError("bad_key_format")
     model = body.get("model") or PROVIDERS[provider]["default_model"]
     if not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,80}", model):
-        raise ValueError("model must be a model id like " + PROVIDERS[provider]["default_model"])
+        raise LLMError("bad_model")
     return {"provider": provider, "api_key": key.strip(), "model": model}
 
 
@@ -161,22 +192,21 @@ def _call_anthropic(api_key: str, model: str, prompt: str) -> str:
             messages=[{"role": "user", "content": prompt}],
         )
     except anthropic.AuthenticationError:
-        raise LLMError("Claude rejected the API key. Check it, or replace it.") from None
+        raise LLMError("bad_key") from None
     except anthropic.PermissionDeniedError:
-        raise LLMError("This API key isn't allowed to use that model.") from None
+        raise LLMError("forbidden") from None
     except anthropic.NotFoundError:
-        raise LLMError(f"Claude doesn't recognise the model {model!r}.") from None
+        raise LLMError("unknown_model") from None
     except anthropic.RateLimitError:
-        raise LLMError("Claude's rate limit was hit, or the account is out of credit. "
-                       "Try again in a minute.") from None
+        raise LLMError("rate_limit") from None
     except anthropic.APIConnectionError:
-        raise LLMError("Couldn't reach Claude. Check your internet connection.") from None
-    except anthropic.APIStatusError as e:
-        raise LLMError(f"Claude returned an error ({e.status_code}). Try again later.") from None
+        raise LLMError("unreachable") from None
+    except anthropic.APIStatusError:
+        raise LLMError("server_error") from None
     if response.stop_reason == "refusal":
-        raise LLMError("Claude declined this request.")
+        raise LLMError("refused")
     if response.stop_reason == "max_tokens":
-        raise LLMError("The answer was cut off. Try again.")
+        raise LLMError("cut_off")
     return next(b.text for b in response.content if b.type == "text")
 
 
@@ -192,17 +222,15 @@ def _call_openai(api_key: str, model: str, prompt: str) -> str:
                              "schema": SCHEMA, "strict": True}},
         )
     except openai.AuthenticationError:
-        raise LLMError("OpenAI rejected the API key. Check it, or replace it.") from None
+        raise LLMError("bad_key") from None
     except openai.NotFoundError:
-        raise LLMError(f"OpenAI doesn't recognise the model {model!r}, "
-                       "or this key can't use it.") from None
+        raise LLMError("unknown_model") from None
     except openai.RateLimitError:
-        raise LLMError("OpenAI's rate limit was hit, or the account is out of credit. "
-                       "Try again in a minute.") from None
+        raise LLMError("rate_limit") from None
     except openai.APIConnectionError:
-        raise LLMError("Couldn't reach OpenAI. Check your internet connection.") from None
-    except openai.APIStatusError as e:
-        raise LLMError(f"OpenAI returned an error ({e.status_code}). Try again later.") from None
+        raise LLMError("unreachable") from None
+    except openai.APIStatusError:
+        raise LLMError("server_error") from None
     return response.output_text
 
 
@@ -214,15 +242,15 @@ def match(title: str, company: str, jd: str, resume_text: str,
     """Summarize the JD and suggest grounded resume rewrites. Raises LLMError."""
     settings = settings or load_settings()
     if not settings:
-        raise LLMError("No API key set up.")
+        raise LLMError("no_key")
     raw = _CALLERS[settings["provider"]](settings["api_key"], settings["model"],
                                          build_prompt(title, company, jd, resume_text))
     try:
         result = json.loads(raw)
     except (TypeError, json.JSONDecodeError):
-        raise LLMError("The model's answer wasn't in the expected format. Try again.") from None
+        raise LLMError("bad_format") from None
     missing = [k for k in SCHEMA["required"] if k not in result]
     if missing:
-        raise LLMError("The model's answer was incomplete. Try again.")
+        raise LLMError("incomplete")
     return {**ground(result, resume_text), "provider": PROVIDERS[settings["provider"]]["label"],
             "model": settings["model"]}

@@ -93,11 +93,21 @@ def validate_settings_rejects_bad_input_and_fills_default_model():
                 {"provider": "openai", "api_key": KEY, "model": "../etc"}):
         try:
             llm.validate_settings(bad)
-        except ValueError:
+        except llm.LLMError:
             continue
         raise AssertionError(f"accepted {bad}")
     assert llm.validate_settings({"provider": "anthropic", "api_key": f" {KEY} "}) == {
         "provider": "anthropic", "api_key": KEY, "model": "claude-opus-5-5"}
+
+
+@check
+def every_error_code_has_a_message_and_none_leak_details():
+    import re as _re
+    src = (Path(__file__).parent / "jobagent" / "llm.py").read_text(encoding="utf-8")
+    codes = set(_re.findall(r'raise LLMError\("([a-z_]+)"\)', src))
+    assert codes and codes <= set(llm.MESSAGES), codes - set(llm.MESSAGES)
+    assert llm.message("bad_key", "openai") == "OpenAI rejected the API key. Check it, or replace it."
+    assert llm.message("nonsense") == "AI match failed. Try again later."
 
 
 @check
@@ -132,12 +142,12 @@ def anthropic_refusal_and_bad_key_become_readable_errors():
 
     def denied(req):
         return httpx2.Response(401, json={"type": "error", "error": {"type": "authentication_error", "message": "x"}})
-    for handler, words in ((refuse, "declined"), (denied, "rejected the API key")):
+    for handler, code in ((refuse, "refused"), (denied, "bad_key")):
         try:
             with_sdk(anthropic, handler, lambda: llm.match(
                 "t", "c", JD, RESUME, {"provider": "anthropic", "api_key": KEY, "model": "m"}))
         except llm.LLMError as e:
-            assert words in str(e), e
+            assert e.code == code, e.code
         else:
             raise AssertionError("no error")
 
@@ -169,7 +179,7 @@ def malformed_model_output_is_an_error_not_a_crash():
         with_sdk(anthropic, handler, lambda: llm.match(
             "t", "c", JD, RESUME, {"provider": "anthropic", "api_key": KEY, "model": "m"}))
     except llm.LLMError as e:
-        assert "incomplete" in str(e)
+        assert e.code == "incomplete"
     else:
         raise AssertionError("no error")
 

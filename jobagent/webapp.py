@@ -625,8 +625,8 @@ def api_llm_put():
     from . import llm
     try:
         settings = llm.validate_settings(request.get_json(silent=True) or {})
-    except ValueError:
-        return jsonify({"error": "Invalid LLM settings."}), 400
+    except llm.LLMError as e:
+        return jsonify({"error": llm.message(e.code)}), 400
     _write_json_atomic(llm.KEY_PATH, settings)
     return jsonify(llm.public_settings())
 
@@ -677,9 +677,9 @@ def api_job_ai_match(job_id: int):
     try:
         result = llm.match(row["title"], row["company"] or "", row["description"],
                            resume_text, settings)
-    except llm.LLMError:
-        app.logger.exception("LLM match failed for job_id=%s", job_id)
-        return jsonify({"error": "AI match failed. Please try again later."}), 502
+    except llm.LLMError as e:
+        app.logger.warning("AI match failed for job %s: %s", job_id, e.code)
+        return jsonify({"error": llm.message(e.code, settings["provider"])}), 502
     return jsonify({"id": job_id, **result})
 
 
