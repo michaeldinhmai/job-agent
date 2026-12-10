@@ -58,6 +58,17 @@ CREATE TABLE IF NOT EXISTS contacts (
     created_at   TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_contacts_company ON contacts(company);
+
+-- An application's history: status changes (logged automatically) and the
+-- notes you add ("recruiter call went well", "sent thank-you email").
+CREATE TABLE IF NOT EXISTS job_events (
+    id     INTEGER PRIMARY KEY,
+    job_id INTEGER NOT NULL REFERENCES jobs(id),
+    at     TEXT NOT NULL,
+    kind   TEXT NOT NULL CHECK (kind IN ('status', 'note')),
+    text   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_job_events_job ON job_events(job_id);
 """
 
 
@@ -139,11 +150,49 @@ class JobRepository:
     def set_status(self, job_id: int, status: str) -> None:
         if status not in STATUSES:
             raise ValueError(f"status must be one of {STATUSES}")
+        row = self.conn.execute("SELECT status FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        if not row or row["status"] == status:
+            return
         applied = now() if status == "applied" else None
         self.conn.execute(
             "UPDATE jobs SET status = ?, applied_at = COALESCE(?, applied_at) WHERE id = ?",
             (status, applied, job_id),
         )
+        self._log(job_id, "status", status)
+
+    def _log(self, job_id: int, kind: str, text: str) -> int:
+        return self.conn.execute("INSERT INTO job_events (job_id, at, kind, text) VALUES (?, ?, ?, ?)",
+                                 (job_id, now(), kind, text)).lastrowid
+
+    def add_note(self, job_id: int, text: str) -> int:
+        return self._log(job_id, "note", text)
+
+    def delete_note(self, job_id: int, event_id: int) -> bool:
+        """Notes can be deleted; status history can't."""
+        return self.conn.execute("DELETE FROM job_events WHERE id = ? AND job_id = ? AND kind = 'note'",
+                                 (event_id, job_id)).rowcount > 0
+
+    def timeline(self, job_id: int) -> list[sqlite3.Row]:
+        return self.conn.execute("SELECT id, at, kind, text FROM job_events WHERE job_id = ? "
+                                 "ORDER BY at DESC, id DESC", (job_id,)).fetchall()
+
+    def set_next_step(self, job_id: int, text: str | None, date: str | None) -> None:
+        self.conn.execute("UPDATE jobs SET next_step = ?, next_step_at = ? WHERE id = ?",
+                          (text, date, job_id))
+
+    def funnel_rows(self) -> list[sqlite3.Row]:
+        """Every listing you applied to, with the furthest stage it reached.
+        Status history counts, so an interview that ended in a rejection still
+        counts as an interview. Applications from before history was kept only
+        know their current status."""
+        return self.conn.execute("""
+            SELECT j.source, j.score, j.status,
+                   EXISTS (SELECT 1 FROM job_events e WHERE e.job_id = j.id AND e.kind = 'status'
+                           AND e.text IN ('interviewing', 'offer')) AS had_interview,
+                   EXISTS (SELECT 1 FROM job_events e WHERE e.job_id = j.id AND e.kind = 'status'
+                           AND e.text = 'offer') AS had_offer
+            FROM jobs j WHERE j.applied_at IS NOT NULL
+        """).fetchall()
 
     def set_hiring_manager(self, job_id: int, name: str | None) -> None:
         self.conn.execute("UPDATE jobs SET hiring_manager = ? WHERE id = ?", (name, job_id))
@@ -209,6 +258,7 @@ class JobRepository:
         return self.conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
 
     def delete(self, job_id: int) -> bool:
+        self.conn.execute("DELETE FROM job_events WHERE job_id = ?", (job_id,))
         cur = self.conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
         return cur.rowcount > 0
 
@@ -342,6 +392,11 @@ class Database:
             self.conn.execute("ALTER TABLE jobs ADD COLUMN department TEXT")
             self.conn.commit()
             JobRepository(self.conn).backfill_salaries()
+        # Migration: next step on an application, e.g. "Phone screen" on a date (2026-12-09).
+        if "next_step" not in cols:
+            self.conn.execute("ALTER TABLE jobs ADD COLUMN next_step TEXT")
+            self.conn.execute("ALTER TABLE jobs ADD COLUMN next_step_at TEXT")
+            self.conn.commit()
 
     def commit(self) -> None:
         self.conn.commit()
