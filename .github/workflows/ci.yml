@@ -65,6 +65,9 @@ jobs:
       - name: Resume tailoring (no invented claims) and gap analysis
         run: python test_autotailor.py
 
+      - name: Job-alert email import (parsing, no sign-in tokens kept)
+        run: python test_alerts.py
+
       # node is preinstalled on ubuntu-latest.
       - name: XSS guards
         run: node test_xss.js

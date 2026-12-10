@@ -105,6 +105,30 @@ def cmd_digest(args) -> None:
     print(f"\n{len(matches)} new matches -> {out}")
 
 
+def cmd_import_email(args) -> int:
+    """Listings from job-alert emails. Exit code 2 means no listings were found
+    in at least one email (an unknown layout), so a sweep shouldn't delete it."""
+    from . import alerts
+
+    config = load_config()
+    results, missed = [], 0
+    with Database() as d:
+        for path in args.files:
+            raw = sys.stdin.buffer.read() if path == "-" else Path(path).read_bytes()
+            result = {"file": path, **alerts.add_listings(d, config, alerts.parse_message(raw))}
+            missed += result["found"] == 0
+            results.append(result)
+    if args.json:
+        print(json.dumps(results, indent=2))
+    else:
+        for r in results:
+            print(f"{r['file']}: {r['found']} found, {r['added']} new, {r['duplicates']} already had"
+                  + ("  (no listings recognised in this email)" if r["found"] == 0 else ""))
+            for job in r["listings"]:
+                print(f"  + [{job['id']}] {job['title']} @ {job['company'] or '?'}  (score {job['score']})")
+    return 2 if missed else 0
+
+
 def cmd_rescore(args) -> None:
     with Database() as d:
         n = matcher.rescore_all(d.jobs, load_config())
@@ -583,6 +607,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--source", help="only sources whose label contains this string")
     p.set_defaults(func=cmd_ingest)
 
+    p = sub.add_parser("import-email", help="add listings from job-alert emails (.eml/.html/.txt, or - for stdin)")
+    p.add_argument("files", nargs="+")
+    p.add_argument("--json", action="store_true", help="machine-readable output")
+    p.set_defaults(func=cmd_import_email)
+
     p = sub.add_parser("rescore", help="re-apply config.json rules to stored listings")
     p.set_defaults(func=cmd_rescore)
 
@@ -691,4 +720,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
-    args.func(args)
+    code = args.func(args)
+    if code:
+        sys.exit(code)

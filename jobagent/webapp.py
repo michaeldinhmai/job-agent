@@ -441,6 +441,27 @@ def api_job_add():
     return jsonify(job_to_dict(row)), 201
 
 
+MAX_EMAIL_BYTES = 5_000_000
+
+
+@app.post("/api/import-email")
+def api_import_email():
+    """Listings from job-alert emails: {"emails": ["<raw .eml, HTML or text>", ...]}."""
+    from . import alerts
+
+    emails = (request.get_json(silent=True) or {}).get("emails")
+    if not isinstance(emails, list) or not emails or not all(isinstance(e, str) for e in emails):
+        return jsonify({"error": "send one or more emails"}), 400
+    if any(len(e) > MAX_EMAIL_BYTES for e in emails):
+        return jsonify({"error": "an email is too large (5 MB max)"}), 400
+    config, err = _safe_load_config()
+    if err:
+        return err
+    with Database() as d:
+        results = [alerts.add_listings(d, config, alerts.parse_message(e)) for e in emails]
+    return jsonify(results)
+
+
 @app.get("/api/jobs/<int:job_id>")
 def api_job_detail(job_id: int):
     with Database() as d:
