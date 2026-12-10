@@ -1,0 +1,4 @@
+# Shell launchers must keep LF endings, or macOS/Linux can't run them.
+*.sh text eol=lf
+*.command text eol=lf
+*.bat text eol=crlf

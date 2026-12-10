@@ -28,11 +28,27 @@ resume and job history stay in local files that are never committed.
 
 ## Quickstart
 
-You need Python 3.11 or newer.
+You need [Python 3.11 or newer](https://www.python.org/downloads/). On
+Windows, tick **Add python.exe to PATH** when installing it.
+
+1. Download job-agent: the green **Code** button on GitHub, then
+   **Download ZIP**, and unzip it anywhere. (Or `git clone` it.)
+2. Start it:
+   - **Windows:** double-click `start.bat`.
+   - **macOS:** double-click `start.command`. If macOS says it can't be
+     opened, right-click it and choose **Open**, or run `sh start.command` in
+     Terminal.
+   - **Linux:** run `sh start.sh`.
+
+The first start sets everything up in a private `.venv` folder inside
+job-agent (a few minutes, including a one-time browser download used to
+pre-fill applications), then opens the dashboard in your browser. Later
+starts take seconds. Keep the window that opens; closing it stops job-agent.
+
+<details>
+<summary>Manual setup, if you prefer</summary>
 
 ```bash
-git clone https://github.com/michaeldinhmai/job-agent.git
-cd job-agent
 python -m venv .venv
 .venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
@@ -40,7 +56,9 @@ playwright install chromium       # only needed for pre-filling applications
 python run_ui.py
 ```
 
-Open <http://127.0.0.1:5151>. On the first run the dashboard opens on the
+</details>
+
+The dashboard runs at <http://127.0.0.1:5151>. On the first run it opens on the
 **Settings** tab with a welcome banner:
 
 1. **Search:** enter the job titles you want (one per line). Optionally add
@@ -247,8 +265,13 @@ test_*.py  tests/fixtures/                                          tests
 ## Troubleshooting
 
 - **`ModuleNotFoundError: No module named 'flask'`**: you're running a
-  Python outside the project's virtual environment. Activate it first
-  (`.venv\Scripts\activate`) or run `.venv\Scripts\python run_ui.py`.
+  Python outside the project's environment. Use the start script, or run
+  `.venv\Scripts\python run_ui.py`.
+- **Setup stopped partway:** run the start script again; it picks up where it
+  left off. To start completely fresh, delete the `.venv` folder first. Your
+  settings and listings are kept.
+- **Port 5151 is in use:** job-agent is probably already running in another
+  window; the start script just opens it in your browser.
 - **A source fails during ingest**: the company probably moved to a different
   job board. Use **Find a company's job board** again and replace the old
   entry. One failing source never stops the others.

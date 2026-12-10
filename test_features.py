@@ -163,6 +163,29 @@ def find_boards_endpoint_validates_input():
     assert client.get("/api/boards/find?company=" + "x" * 101).status_code == 400
 
 
+@check
+def start_script_installs_only_what_changed():
+    import start
+    calls = []
+    real = start.VENV, start.run
+    with tempfile.TemporaryDirectory() as tmp:
+        start.VENV = Path(tmp)
+        start.run = lambda *cmd: calls.append(cmd[1:3])
+        try:
+            start.venv_python().parent.mkdir(parents=True)
+            start.venv_python().write_text("")  # pretend the environment exists
+            start.setup()
+            assert ("-m", "pip") in calls and ("-m", "playwright") in calls, calls
+            calls.clear()
+            start.setup()  # nothing changed: nothing to do
+            assert calls == [], calls
+            (start.VENV / ".requirements-hash").write_text("old")
+            start.setup()  # requirements.txt changed: reinstall packages only
+            assert calls == [("-m", "pip")], calls
+        finally:
+            start.VENV, start.run = real
+
+
 def main() -> int:
     failures = 0
     for fn in CHECKS:
