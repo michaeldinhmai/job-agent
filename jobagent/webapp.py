@@ -592,8 +592,9 @@ def api_job_ai_match(job_id: int):
     try:
         result = llm.match(row["title"], row["company"] or "", row["description"],
                            resume_text, settings)
-    except llm.LLMError as e:
-        return jsonify({"error": str(e)}), 502
+    except llm.LLMError:
+        app.logger.exception("LLM match failed for job_id=%s", job_id)
+        return jsonify({"error": "AI match failed. Please try again later."}), 502
     return jsonify({"id": job_id, **result})
 
 
