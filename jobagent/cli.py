@@ -14,9 +14,9 @@ from pathlib import Path
 from . import matcher, sources
 from . import locations as geo
 from . import salary as sal
-from .db import Database, STATUSES
+from .db import ROOT, Database, STATUSES
 
-CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.json"
+CONFIG_PATH = ROOT / "config.json"
 
 
 def load_config(path: Path = CONFIG_PATH) -> dict:
@@ -304,6 +304,19 @@ def cmd_schedule(args) -> None:
                 print(" ", line.strip())
         return
 
+    if args.state == "on" and schtasks("/query").returncode != 0:
+        # First time: create the task. The installed app runs its own exe;
+        # a source checkout runs digest.bat, which also keeps a log.
+        from .db import ROOT
+
+        if getattr(sys, "frozen", False):
+            command = f'"{sys.executable}" digest'
+        else:
+            command = f'"{ROOT / "digest.bat"}"'
+        result = schtasks("/create", "/f", "/tr", command, "/sc", "daily", "/st", "08:00")
+        if result.returncode != 0:
+            print(result.stderr.strip() or result.stdout.strip())
+            return
     flag = "/enable" if args.state == "on" else "/disable"
     result = schtasks("/change", flag)
     if result.returncode == 0:

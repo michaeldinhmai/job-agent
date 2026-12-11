@@ -23,7 +23,7 @@ from pathlib import Path
 
 from playwright.sync_api import Page, TimeoutError as PWTimeout, sync_playwright
 
-ROOT = Path(__file__).resolve().parent.parent
+from .db import ROOT  # noqa: E402 - the data folder (see db._data_dir)
 PROFILE_PATH = ROOT / "profile.json"
 
 # Report statuses that mean "a human must look at this".

@@ -1,0 +1,69 @@
+name: Windows installer
+
+# Builds job-agent-setup.exe (Python bundled, nothing else to install).
+# Push a version tag (git tag v1.2.0 && git push origin v1.2.0) to build it
+# and attach it to that GitHub release; or run it by hand from the Actions
+# tab to get the installer as a downloadable artifact.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write  # attach the installer to the release
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies and PyInstaller
+        run: pip install -r requirements.txt pyinstaller
+
+      - name: Tests
+        run: python tests/run_all.py
+
+      - name: Build the app folder
+        run: python installer/build.py
+
+      - name: Check the built app runs
+        shell: pwsh
+        run: |
+          $env:JOB_AGENT_HOME = "$env:RUNNER_TEMP\job-agent-home"
+          New-Item -ItemType Directory -Force $env:JOB_AGENT_HOME | Out-Null
+          Copy-Item config.example.json "$env:JOB_AGENT_HOME\config.json"
+          dist\job-agent\job-agent.exe import-email --json tests\fixtures\alerts\linkedin.eml
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME.TrimStart("v") } else { "0.0.0-dev" }
+          choco install innosetup --no-progress -y
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" installer\job-agent.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Attach to the release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view $env:GITHUB_REF_NAME 2>$null
+          if ($LASTEXITCODE -ne 0) { gh release create $env:GITHUB_REF_NAME --title $env:GITHUB_REF_NAME --generate-notes }
+          gh release upload $env:GITHUB_REF_NAME dist\job-agent-setup.exe --clobber
+
+      - name: Keep the installer as an artifact
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: job-agent-setup
+          path: dist/job-agent-setup.exe
