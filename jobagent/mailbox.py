@@ -81,16 +81,35 @@ def provider(address: str) -> tuple[str | None, str | None]:
     return PROVIDERS.get(domain, (None, None))
 
 
+_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")  # one part of a host name
+
+
+def _is_host(name: str) -> bool:
+    """A dotted host name like imap.example.com. Checked part by part, with no
+    regex over the whole string, so long crafted input stays fast."""
+    parts = name.split(".")
+    return len(name) <= 253 and len(parts) >= 2 and all(_LABEL.fullmatch(p) for p in parts)
+
+
+def _is_address(address: str) -> bool:
+    if len(address) > 254 or address.count("@") != 1 or any(c.isspace() for c in address):
+        return False
+    local, domain = address.split("@")
+    tld = domain.rsplit(".", 1)[-1]
+    return bool(local) and "." in domain and len(tld) >= 2 and tld.isalpha() \
+        and _is_host(domain.lower())
+
+
 def validate(body: dict) -> dict:
     address = (body.get("address") or "").strip()
-    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}", address) or len(address) > 254:
+    if not _is_address(address):
         raise MailError("bad_address")
     if address.rsplit("@", 1)[1].lower() in MICROSOFT:
         raise MailError("microsoft")
     server = (body.get("server") or "").strip().lower() or provider(address)[0]
     if not server:
         raise MailError("need_server")
-    if not re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+", server):
+    if not _is_host(server):
         raise MailError("bad_server")
     password = "".join((body.get("password") or "").split())  # Google shows it in groups of 4
     if not 8 <= len(password) <= 200:

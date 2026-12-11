@@ -135,6 +135,26 @@ def address_checks_and_known_providers():
 
 
 @check
+def hostile_addresses_and_servers_are_rejected_quickly():
+    import time
+    start = time.perf_counter()
+    for body in ({"address": "a@" + "!" * 100_000, "password": PASSWORD},
+                 {"address": "a@example.org", "server": "0" + "0-" * 100_000, "password": PASSWORD},
+                 {"address": "a@b." + "c" * 100_000, "password": PASSWORD}):
+        try:
+            mailbox.validate(body)
+        except mailbox.MailError:
+            pass
+        else:
+            raise AssertionError(body["address"][:20])
+    assert time.perf_counter() - start < 1, time.perf_counter() - start
+    assert mailbox._is_address("first.last+jobs@mail.example.co.uk")
+    assert not mailbox._is_address("a b@example.org")
+    assert not mailbox._is_address("a@@example.org")
+    assert not mailbox._is_host("-imap.example.org")
+
+
+@check
 @sandbox
 def connecting_signs_in_first_and_keeps_password_out_of_files(tmp, client):
     FakeIMAP.password = "abcdefghijklmnop"

@@ -30,3 +30,7 @@ mail.json
 # Personal project journal / outreach notes — not general app docs.
 TODO.md
 docs/outreach-playbook.md
+
+# Installer build output (installer/build.py, installer/job-agent.iss).
+/build/
+/dist/
