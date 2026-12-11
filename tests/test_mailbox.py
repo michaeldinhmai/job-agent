@@ -223,7 +223,7 @@ def daily_digest_checks_connected_mailbox(tmp, client):
     real = cli.Database, cli.load_config, cli._run_ingest
     cli.Database = lambda *a, **k: Database(tmp / "t.db")
     cli.load_config = lambda *a, **k: CONFIG
-    cli._run_ingest = lambda d, config: (0, 0, [])
+    cli._run_ingest = lambda d, config: (0, 0, [], [])
     from jobagent import autotailor, db
     real_root, real_purge = db.ROOT, autotailor.purge_old
     db.ROOT, autotailor.purge_old = tmp, (lambda: 0)

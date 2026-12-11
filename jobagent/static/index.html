@@ -15,11 +15,11 @@
 </header>
 
 <div class="actions-bar">
-  <span class="actions-label">Pipeline:</span>
-  <button id="action-ingest">Ingest</button>
-  <button id="action-rescore">Rescore</button>
-  <button id="action-digest">Digest</button>
-  <span id="schedule-status" class="schedule-status">schedule: —</span>
+  <button id="action-ingest" title="Check the job boards in your settings for new listings">Find new jobs</button>
+  <button id="action-check-email" title="Add jobs from your job-alert emails (connect your email in Settings first)">Check email</button>
+  <button id="action-rescore" title="Score every saved job again after you change your search settings">Re-rank jobs</button>
+  <button id="action-digest" title="Find new jobs, check email, and save a summary of today's best matches">Run daily check now</button>
+  <span id="schedule-status" class="schedule-status">Daily check: …</span>
   <button id="action-schedule-on">Turn on</button>
   <button id="action-schedule-off">Turn off</button>
   <span id="action-output" class="action-output"></span>
@@ -104,6 +104,8 @@
     Fill in what you're looking for and your contact details, then save.
     You can change any of this later on this tab.
   </div>
+  <p class="settings-intro"><button type="button" id="rerun-wizard" class="link-button">Use the quick setup instead</button>
+    (four questions: job, location, companies, you)</p>
   <form id="settings-form" class="settings-form"></form>
 </section>
 

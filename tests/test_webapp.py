@@ -6,11 +6,12 @@ A throwaway database and a fixture config; never touches jobs.db or config.json.
 
 import csv
 import io
+import json
 import tempfile
 from pathlib import Path
 
 from support import check, main  # noqa: E402 - also puts the repo on sys.path
-from jobagent import webapp  # noqa: E402
+from jobagent import cli, webapp  # noqa: E402
 from jobagent.db import Database  # noqa: E402
 
 
@@ -117,7 +118,7 @@ def missing_config_is_a_clean_error_not_a_crash(client):
         raise SystemExit("missing config.json")
     webapp.cli.load_config = boom
     r = client.post("/api/jobs", json={"title": "X", "url": "https://x.test/x"})
-    assert r.status_code == 400 and "config.json not found" in r.get_json()["error"]
+    assert r.status_code == 400 and "Finish setting up first" in r.get_json()["error"]
 
 
 # ---------- contacts ----------
@@ -178,8 +179,9 @@ def action_buttons_run_the_cli_and_report_failures():
     def fake_run(*args, timeout=120):
         calls.append(args)
         return {"ok": True, "returncode": 0, "stdout": "done", "stderr": ""}
-    real = webapp._run_cli
+    real, real_config = webapp._run_cli, cli.CONFIG_PATH
     webapp._run_cli = fake_run
+    cli.CONFIG_PATH = Path(__file__)  # any existing file: "settings saved"
     try:
         client = webapp.app.test_client()
         for name in ("ingest", "rescore", "digest"):
@@ -188,13 +190,49 @@ def action_buttons_run_the_cli_and_report_failures():
         client.post("/api/actions/schedule", json={"state": "on"})
         client.get("/api/actions/schedule")
     finally:
-        webapp._run_cli = real
-    assert calls == [("ingest",), ("rescore",), ("digest",), ("schedule", "on"),
-                     ("schedule", "status")], calls
+        webapp._run_cli, cli.CONFIG_PATH = real, real_config
+    assert calls == [("ingest", "--json"), ("rescore", "--json"), ("digest", "--json"),
+                     ("schedule", "on", "--json"), ("schedule", "status", "--json")], calls
 
-    # The real runner never raises: a failing command comes back as ok=False.
+    # The real runner never raises: a failing command comes back as ok=False
+    # with an error code the dashboard can word.
     result = webapp._run_cli("no-such-command", timeout=60)
-    assert result["ok"] is False and result["returncode"] != 0
+    assert result["ok"] is False and result["returncode"] != 0 and result["error"] == "failed"
+
+    # A command's closing JSON line becomes "result".
+    result = webapp._run_cli("schedule", "maybe", timeout=60)  # argparse error, no JSON
+    assert "result" not in result
+    real_config = cli.CONFIG_PATH
+    cli.CONFIG_PATH = Path(tempfile.gettempdir()) / "no-such-job-agent-config.json"
+    try:
+        assert client.post("/api/actions/ingest").get_json() == {"ok": False, "error": "not_configured"}
+    finally:
+        cli.CONFIG_PATH = real_config
+
+
+@check
+def ingest_reports_counts_and_unreachable_boards_as_json():
+    import io
+    from contextlib import redirect_stdout
+
+    def fake_fetch_all(config, only=None):
+        yield "greenhouse:acme", [{"source": "greenhouse:acme", "external_id": "1", "title": "Analyst",
+                                   "company": "Acme", "location": "Remote", "url": "https://example.com/1",
+                                   "description": "", "posted_at": None}], None
+        yield "lever:gone", [], RuntimeError("404")
+    real = cli.sources.fetch_all, cli.Database, cli.load_config
+    with tempfile.TemporaryDirectory() as tmp:
+        cli.sources.fetch_all = fake_fetch_all
+        cli.Database = lambda *a, **k: Database(Path(tmp) / "t.db")
+        cli.load_config = lambda *a, **k: CONFIG
+        try:
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                cli.cmd_ingest(type("A", (), {"source": None, "json": True})())
+        finally:
+            cli.sources.fetch_all, cli.Database, cli.load_config = real
+    result = json.loads(buf.getvalue().strip().splitlines()[-1])
+    assert result["new"] == 1 and result["seen"] == 1 and result["failed"] == ["lever:gone"], result
 
 
 # ---------- pipeline tracking ----------

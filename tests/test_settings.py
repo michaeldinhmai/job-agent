@@ -55,7 +55,7 @@ def save_writes_fields_and_keeps_the_rest(tmp, client):
     assert r.status_code == 200, r.get_json()
     warnings = r.get_json()["warnings"]
     assert any("Resume file not found" in w for w in warnings)
-    assert any("Rescore" in w for w in warnings)
+    assert any("Re-rank jobs" in w for w in warnings)
 
     config = json.loads((tmp / "config.json").read_text(encoding="utf-8"))
     assert config["titles"]["include"] == ["solutions engineer"]

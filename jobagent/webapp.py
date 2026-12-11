@@ -95,8 +95,8 @@ def _safe_load_config() -> tuple[dict | None, tuple | None]:
         # layout to an HTTP response. The full message still reaches the CLI,
         # which is where it's actually useful.
         return None, (jsonify({
-            "error": "config.json not found — copy config.example.json to "
-                     "config.json and edit it for your own search",
+            "error": "Finish setting up first: open Settings, fill in what "
+                     "you're looking for, and click Save.",
         }), 400)
 
 
@@ -212,28 +212,28 @@ def _validate_field(kind, value):
     """Return the cleaned value or raise ValueError."""
     if kind == "list":
         if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-            raise ValueError("must be a list of text values")
+            raise ValueError("Enter one item per line.")
         return [v.strip() for v in value if v.strip()]
     if kind == "weights":
         if not isinstance(value, dict) or not all(
                 isinstance(k, str) and type(v) is int for k, v in value.items()):
-            raise ValueError("must map keywords to whole-number weights")
+            raise ValueError("Write each line as keyword: number, for example python: 10.")
         return {k.strip(): v for k, v in value.items() if k.strip()}
     if kind == "int":
         if type(value) is not int:
-            raise ValueError("must be a whole number")
+            raise ValueError("Enter a whole number, for example 40.")
         return value
     if kind == "bool":
         if not isinstance(value, bool):
-            raise ValueError("must be true or false")
+            raise ValueError("Tick or untick the box.")
         return value
     if kind == "text":
         if not isinstance(value, str):
-            raise ValueError("must be text")
+            raise ValueError("Enter text here.")
         return value.strip()
     if isinstance(kind, list):  # fixed choices
         if value not in kind:
-            raise ValueError(f"must be one of {kind}")
+            raise ValueError("Pick one of the options in the list.")
         return value
     raise ValueError("unknown field type")
 
@@ -291,7 +291,7 @@ def api_settings_put():
     if resume and not Path(resume).is_file():
         warnings.append("Resume file not found at that path; Tailor and Apply need it.")
     if updates["config"]:
-        warnings.append("Search rules changed: run Rescore to re-rank stored listings.")
+        warnings.append("Search settings changed: click Re-rank jobs to score the jobs you already have again.")
     return jsonify({"ok": True, "warnings": warnings})
 
 
@@ -355,15 +355,38 @@ def _run_cli(*args: str, timeout: int = 120) -> dict:
     only for commands that finish in seconds (ingest/rescore/digest/schedule).
     Never raises; failures come back as ok=False with returncode/stderr."""
     try:
+        # cwd is the data folder, which isn't the code folder when
+        # JOB_AGENT_HOME is set, so tell `python -m jobagent` where the code is.
+        env = {**os.environ, "PYTHONPATH": os.pathsep.join(
+            filter(None, [str(BUNDLE), os.environ.get("PYTHONPATH")]))}
         proc = subprocess.run(
             [*JOBAGENT, *args],
-            cwd=str(ROOT), capture_output=True, text=True, timeout=timeout,
+            cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=timeout,
         )
-        return {"ok": proc.returncode == 0, "returncode": proc.returncode,
-                "stdout": proc.stdout, "stderr": proc.stderr}
+        out = {"ok": proc.returncode == 0, "returncode": proc.returncode,
+               "stdout": proc.stdout, "stderr": proc.stderr}
     except subprocess.TimeoutExpired as e:
-        return {"ok": False, "returncode": None,
-                "stdout": e.stdout or "", "stderr": f"timed out after {timeout}s"}
+        out = {"ok": False, "returncode": None, "error": "timeout",
+               "stdout": e.stdout or "", "stderr": f"timed out after {timeout}s"}
+    # Commands run with --json end with one JSON line: the result the
+    # dashboard words for people. stdout/stderr stay for the log.
+    last = (out["stdout"] or "").strip().rsplit("\n", 1)[-1]
+    if last.startswith("{"):
+        try:
+            out["result"] = json.loads(last)
+        except ValueError:
+            pass
+    if not out["ok"] and "error" not in out:
+        out["error"] = "failed"
+        app.logger.warning("jobagent %s failed: %s", " ".join(args), (out["stderr"] or "").strip()[-2000:])
+    return out
+
+
+def _run_pipeline(*args: str, timeout: int) -> dict:
+    """Ingest/rescore/digest need settings; say so instead of running."""
+    if not cli.CONFIG_PATH.exists():
+        return {"ok": False, "error": "not_configured"}
+    return _run_cli(*args, "--json", timeout=timeout)
 
 
 def row_to_dict(row) -> dict:
@@ -901,22 +924,22 @@ def api_contact_update(contact_id: int):
 
 @app.post("/api/actions/ingest")
 def api_action_ingest():
-    return jsonify(_run_cli("ingest", timeout=120))
+    return jsonify(_run_pipeline("ingest", timeout=120))
 
 
 @app.post("/api/actions/rescore")
 def api_action_rescore():
-    return jsonify(_run_cli("rescore", timeout=60))
+    return jsonify(_run_pipeline("rescore", timeout=60))
 
 
 @app.post("/api/actions/digest")
 def api_action_digest():
-    return jsonify(_run_cli("digest", timeout=180))
+    return jsonify(_run_pipeline("digest", timeout=180))
 
 
 @app.get("/api/actions/schedule")
 def api_action_schedule_status():
-    return jsonify(_run_cli("schedule", "status", timeout=30))
+    return jsonify(_run_cli("schedule", "status", "--json", timeout=30))
 
 
 @app.post("/api/actions/schedule")
@@ -925,7 +948,7 @@ def api_action_schedule_set():
     state = body.get("state")
     if state not in ("on", "off"):
         return jsonify({"error": "state must be 'on' or 'off'"}), 400
-    return jsonify(_run_cli("schedule", state, timeout=30))
+    return jsonify(_run_cli("schedule", state, "--json", timeout=30))
 
 
 @app.get("/api/export.csv")

@@ -31,10 +31,13 @@ function safeHref(url) {
 
 function closeModal() {
   document.getElementById("modal-backdrop").classList.add("hidden");
-  document.getElementById("modal").innerHTML = "";
+  const modal = document.getElementById("modal");
+  modal.innerHTML = "";
+  delete modal.dataset.sticky;
 }
 document.getElementById("modal-backdrop").addEventListener("click", e => {
-  if (e.target.id === "modal-backdrop") closeModal();
+  // A "sticky" modal (the setup wizard) only closes from its own buttons.
+  if (e.target.id === "modal-backdrop" && !document.getElementById("modal").dataset.sticky) closeModal();
 });
 function openModal(html) {
   document.getElementById("modal").innerHTML = html;
@@ -595,21 +598,89 @@ document.getElementById("contact-channel-filter").addEventListener("change", loa
 document.getElementById("contact-add-btn").addEventListener("click", showAddContactForm);
 
 // ---------- actions bar ----------
+// One line describing a /api/mail/check result.
+function mailSummary(r) {
+  if (r.emails === 0) return "No job-alert emails from the last 14 days.";
+  return `${r.added} new listing(s) added from ${r.imported} alert email(s)` +
+    (r.duplicates ? `, ${r.duplicates} you already had` : "") + "." +
+    (r.trashed ? ` ${r.trashed} email(s) moved to Trash.` : "") +
+    (r.unrecognised.length ? ` ${r.unrecognised.length} email(s) left in your inbox.` : "");
+}
+
+// Top-bar Check email: sweeps the connected mailbox, or takes the user to
+// Settings to connect one.
+async function checkEmail(btn) {
+  const mail = await (await fetch("/api/mail")).json();
+  if (!mail.connected) {
+    showTab("settings");
+    document.getElementById("mail-settings")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    showActionOutput("Connect your email below, then click Check email again.", "");
+    return;
+  }
+  btn.disabled = true;
+  showActionOutput("Checking your email…", "");
+  try {
+    const res = await fetch("/api/mail/check", { method: "POST" });
+    const r = await res.json();
+    showActionOutput(res.ok ? mailSummary(r) : r.error, res.ok ? "success" : "error");
+  } finally {
+    btn.disabled = false;
+  }
+  loadSummary(); loadJobs(); loadFilterOptions();
+}
 function showActionOutput(text, kind) {
   const el = document.getElementById("action-output");
   el.textContent = text;
   el.className = "action-output" + (kind ? " " + kind : "");
 }
 
-async function runAction(name, endpoint, method) {
-  showActionOutput(`running ${name}…`, "");
-  const res = await fetch(endpoint, { method: method || "POST" });
-  const data = await res.json();
-  if (data.ok === false) {
-    showActionOutput(`${name} failed: ${(data.stderr || "").split("\n").pop() || "see terminal"}`, "error");
+// The pipeline endpoints return a structured "result" (counts, failed
+// boards) or an "error" code; these turn them into sentences for people.
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const ACTION_ERRORS = {
+  not_configured: "Finish setting up first: open Settings, fill in what you're looking for, and click Save.",
+  timeout: "That took too long and was stopped. Check your internet connection and try again.",
+};
+function describeIngest(r) {
+  let text = r.new === 0 ? "No new jobs since last time."
+    : `Found ${plural(r.new, "new job")}` +
+      (r.matches === r.new ? "." : `, ${r.matches} of them a good match for your search.`);
+  if (r.failed?.length) {
+    const names = r.failed.map(label => label.split(":").pop()).join(", ");
+    text += ` Couldn't read ${plural(r.failed.length, "job board")} (${names}): it may have moved. ` +
+      `Use "Find a company's job board" in Settings to look it up again.`;
+  }
+  return text;
+}
+function describeMail(m) {
+  if (!m) return "";
+  if (m.error) return ` Job-alert emails weren't checked: ${m.error}`;
+  return m.emails === 0 ? "" : ` ${plural(m.added, "more job")} from your job-alert emails.`;
+}
+const ACTIONS = {
+  ingest: { endpoint: "/api/actions/ingest", busy: "Looking for new jobs…", failed: "finding new jobs",
+            describe: describeIngest },
+  rescore: { endpoint: "/api/actions/rescore", busy: "Re-ranking your jobs…", failed: "re-ranking your jobs",
+             describe: r => `Re-ranked ${plural(r.rescored, "job")} using your current settings.` },
+  digest: { endpoint: "/api/actions/digest", busy: "Running the daily check…", failed: "running the daily check",
+            describe: r => describeIngest(r) + describeMail(r.mail) +
+              ` Today's summary is saved as ${r.report} in the reports folder.` },
+};
+
+async function runAction(name) {
+  const action = ACTIONS[name];
+  showActionOutput(action.busy, "");
+  let data;
+  try {
+    data = await (await fetch(action.endpoint, { method: "POST" })).json();
+  } catch {
+    data = { ok: false, error: "unreachable" };
+  }
+  if (data.ok && data.result) {
+    showActionOutput(action.describe(data.result), data.result.failed?.length ? "error" : "success");
   } else {
-    const lastLine = (data.stdout || "").trim().split("\n").pop() || `${name} done`;
-    showActionOutput(lastLine, "success");
+    showActionOutput(ACTION_ERRORS[data.error] ||
+      `Something went wrong while ${action.failed}. Try again in a minute; if it keeps happening, see FAQ & help.`, "error");
   }
   loadSummary();
   loadJobs();
@@ -617,33 +688,47 @@ async function runAction(name, endpoint, method) {
   return data;
 }
 
+// schtasks dates look like "12/11/2026 8:00:00 AM"; show "Fri 8:00 AM".
+function friendlyTime(s) {
+  const d = new Date(s);
+  return isNaN(d) ? s : d.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+}
 async function loadScheduleStatus() {
-  const data = await (await fetch("/api/actions/schedule")).json();
   const el = document.getElementById("schedule-status");
-  el.textContent = "schedule: " + ((data.stdout || "").trim() || (data.ok ? "unknown" : "error"));
+  let r;
+  try { r = (await (await fetch("/api/actions/schedule")).json()).result; } catch { r = null; }
+  if (!r) { el.textContent = "Daily check: unavailable on this computer"; return; }
+  el.textContent = r.enabled
+    ? "Daily check: on" + (r.next_run ? `, next ${friendlyTime(r.next_run)}` : "")
+    : "Daily check: off";
+  if (r.exists && r.last_run && !r.last_ok) el.textContent += " (last run didn't finish; see FAQ & help)";
 }
 
-document.getElementById("action-ingest").addEventListener("click", () => runAction("ingest", "/api/actions/ingest"));
-document.getElementById("action-rescore").addEventListener("click", () => runAction("rescore", "/api/actions/rescore"));
-document.getElementById("action-digest").addEventListener("click", () => runAction("digest", "/api/actions/digest"));
-document.getElementById("action-schedule-on").addEventListener("click", async () => {
-  showActionOutput("turning schedule on…", "");
-  await fetch("/api/actions/schedule", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ state: "on" }),
-  });
-  showActionOutput("schedule turned on", "success");
+async function setSchedule(state) {
+  showActionOutput(state === "on" ? "Turning the daily check on…" : "Turning the daily check off…", "");
+  let r;
+  try {
+    r = (await (await fetch("/api/actions/schedule", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state }),
+    })).json()).result;
+  } catch { r = null; }
+  if (r?.ok) {
+    showActionOutput(state === "on"
+      ? "Daily check is on: job-agent will look for new jobs every day at 8:00 AM while your computer is on."
+      : "Daily check is off. You can still click Run daily check now any time.", "success");
+  } else {
+    showActionOutput("Couldn't change the daily check. It needs Windows; on other computers, run it yourself with Run daily check now.", "error");
+  }
   loadScheduleStatus();
-});
-document.getElementById("action-schedule-off").addEventListener("click", async () => {
-  showActionOutput("turning schedule off…", "");
-  await fetch("/api/actions/schedule", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ state: "off" }),
-  });
-  showActionOutput("schedule turned off", "success");
-  loadScheduleStatus();
-});
+}
+
+document.getElementById("action-ingest").addEventListener("click", () => runAction("ingest"));
+document.getElementById("action-check-email").addEventListener("click", e => checkEmail(e.currentTarget));
+document.getElementById("action-rescore").addEventListener("click", () => runAction("rescore"));
+document.getElementById("action-digest").addEventListener("click", () => runAction("digest"));
+document.getElementById("action-schedule-on").addEventListener("click", () => setSchedule("on"));
+document.getElementById("action-schedule-off").addEventListener("click", () => setSchedule("off"));
 
 // ---------- notes & history ----------
 async function loadTimeline(id) {
@@ -783,7 +868,7 @@ function readField(f, i) {
       const key = (at < 0 ? line : line.slice(0, at)).trim();
       const weight = at < 0 ? 1 : Number(line.slice(at + 1).trim());
       if (!key) continue;
-      if (!Number.isInteger(weight)) throw new Error(`"${line.trim()}": weight must be a whole number`);
+      if (!Number.isInteger(weight)) throw new Error(`"${line.trim()}": the number after the colon must be a whole number, for example python: 10`);
       out[key] = weight;
     }
     return out;
@@ -900,11 +985,8 @@ async function loadMailSettings() {
       const r = await res.json();
       e.target.disabled = false;
       if (!res.ok) { out.textContent = r.error; return; }
-      out.innerHTML = `${r.added} new listing(s) added from ${r.imported} alert email(s)` +
-        (r.duplicates ? `, ${r.duplicates} you already had` : "") + "." +
-        (r.trashed ? ` ${r.trashed} email(s) moved to Trash.` : "") +
-        (r.unrecognised.length ? `<br>Left in your inbox (no jobs recognised): ${r.unrecognised.map(escapeHtml).join("; ")}` : "") +
-        (r.emails === 0 ? " No job-alert emails from the last 14 days." : "");
+      out.innerHTML = escapeHtml(mailSummary(r)) +
+        (r.unrecognised.length ? `<br>Left in your inbox (no jobs recognised): ${r.unrecognised.map(escapeHtml).join("; ")}` : "");
       loadJobs(); loadSummary(); loadFilterOptions();
     });
     document.getElementById("mail-disconnect").addEventListener("click", async () => {
@@ -958,6 +1040,149 @@ async function loadMailSettings() {
     loadMailSettings();
   });
 }
+
+// ---------- first-run setup wizard ----------
+// Four short steps instead of the whole Settings page: what job, where,
+// which companies, and (optionally) about you. It saves through the same
+// /api/settings endpoint as the Settings tab, then fetches the first listings.
+function showSetupWizard() {
+  const field = path => settingsFields.find(f => f.path === path) || {};
+  const boards = {};  // ats -> Set of slugs, starting from what's already saved
+  settingsFields.filter(f => f.path.startsWith("sources.") && f.type === "list")
+    .forEach(f => { boards[f.path.slice(8)] = new Set(f.value || []); });
+  openModal(`
+    <h2>Welcome to job-agent</h2>
+    <p class="hint">Four quick questions and you'll see your first listings. You can change everything later in Settings.</p>
+    <ol class="wizard-steps"><li class="active">Job</li><li>Where</li><li>Companies</li><li>You</li></ol>
+
+    <div class="wizard-step" data-step="0">
+      <div class="field"><label for="wz-titles">What job titles are you looking for?</label>
+        <textarea id="wz-titles" rows="4" placeholder="One per line, e.g.&#10;Customer Success Manager&#10;Account Manager">${escapeHtml((field("titles.include").value || []).join("\n"))}</textarea>
+        <small>A listing shows up if its title contains one of these. Shorter is broader: "analyst" finds more than "senior data analyst".</small></div>
+      <div class="field"><label for="wz-exclude">Any titles to skip? (optional)</label>
+        <input id="wz-exclude" type="text" placeholder="e.g. intern, director" value="${escapeHtml((field("titles.exclude").value || []).join(", "))}"></div>
+    </div>
+
+    <div class="wizard-step hidden" data-step="1">
+      <label class="checkbox-label"><input type="checkbox" id="wz-us" ${field("locations.united_states_only").value !== false ? "checked" : ""}>
+        Only jobs in the United States</label>
+      <div class="field"><label for="wz-cities">Want jobs near you? Enter your city (optional)</label>
+        <input id="wz-cities" type="text" placeholder="e.g. Chicago, Evanston" value="${escapeHtml((field("locations.local_cities").value || []).join(", "))}">
+        <small>With a city, you'll see remote jobs plus jobs in that city. Leave it empty to see every location.</small></div>
+    </div>
+
+    <div class="wizard-step hidden" data-step="2">
+      <div class="field"><label for="wz-company">Which companies would you like to work for?</label>
+        <div class="board-finder-row"><input id="wz-company" type="text" placeholder="Company name, e.g. Acme Robotics">
+          <button type="button" id="wz-find">Find</button></div>
+        <small>job-agent looks up each company's job board. Add as many as you like.</small>
+        <div id="wz-results"></div>
+        <div id="wz-added" class="wizard-added"></div></div>
+      <label class="checkbox-label"><input type="checkbox" id="wz-remoteok" ${field("sources.remoteok").value !== false ? "checked" : ""}>
+        Also include jobs from a broad remote-jobs feed (more listings, more noise)</label>
+    </div>
+
+    <div class="wizard-step hidden" data-step="3">
+      <p class="hint">Optional: used to pre-fill applications. You can skip this.</p>
+      <div class="wizard-pair">
+        <div class="field"><label for="wz-first">First name</label><input id="wz-first" type="text" autocomplete="given-name"></div>
+        <div class="field"><label for="wz-last">Last name</label><input id="wz-last" type="text" autocomplete="family-name"></div>
+      </div>
+      <div class="field"><label for="wz-email">Email</label><input id="wz-email" type="email" autocomplete="email"></div>
+      <small>You can upload your resume in Settings afterwards.</small>
+    </div>
+
+    <div id="wz-error" class="field-error"></div>
+    <div class="actions wizard-actions">
+      <button type="button" id="wz-skip" class="link-button">Skip, I'll use Settings</button>
+      <span class="spacer"></span>
+      <button type="button" id="wz-back" class="hidden">Back</button>
+      <button type="button" class="primary" id="wz-next">Next</button>
+    </div>`);
+  const modal = document.getElementById("modal");
+  modal.dataset.sticky = "1";
+  const $ = id => document.getElementById(id);
+  const splitList = s => s.split(/[\n,]/).map(x => x.trim()).filter(Boolean);
+  let step = 0;
+
+  const renderAdded = () => {
+    const chips = Object.entries(boards).flatMap(([ats, slugs]) => [...slugs].map(slug =>
+      `<span class="chip">${escapeHtml(slug)} <small>${escapeHtml(ats)}</small>
+        <button type="button" data-ats="${escapeHtml(ats)}" data-slug="${escapeHtml(slug)}" aria-label="Remove">&times;</button></span>`));
+    $("wz-added").innerHTML = chips.length ? `<div class="hint">Added:</div>${chips.join("")}` : "";
+    $("wz-added").querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
+      boards[b.dataset.ats].delete(b.dataset.slug); renderAdded();
+    }));
+  };
+  const find = async () => {
+    const name = $("wz-company").value.trim();
+    if (!name) return;
+    const out = $("wz-results");
+    out.innerHTML = `<small>Searching…</small>`;
+    const res = await fetch("/api/boards/find?company=" + encodeURIComponent(name));
+    const data = await res.json();
+    if (!res.ok) { out.innerHTML = `<small class="field-error">${escapeHtml(data.error)}</small>`; return; }
+    if (!data.boards.length) {
+      out.innerHTML = `<small>No job board found for "${escapeHtml(name)}". It may use a system job-agent can't read yet.</small>`;
+      return;
+    }
+    // A name can match boards on several systems; the busiest is almost always the real one.
+    const b = data.boards.reduce((best, x) => (x.jobs > best.jobs ? x : best));
+    (boards[b.ats] ||= new Set()).add(b.slug);
+    out.innerHTML = `<small>Added ${escapeHtml(name)}: ${b.jobs} open job${b.jobs === 1 ? "" : "s"}.</small>`;
+    $("wz-company").value = "";
+    renderAdded();
+  };
+  $("wz-find").addEventListener("click", find);
+  $("wz-company").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); find(); } });
+  renderAdded();
+
+  const show = n => {
+    step = n;
+    modal.querySelectorAll(".wizard-step").forEach(s => s.classList.toggle("hidden", +s.dataset.step !== n));
+    modal.querySelectorAll(".wizard-steps li").forEach((li, i) => {
+      li.classList.toggle("active", i === n); li.classList.toggle("done", i < n);
+    });
+    $("wz-back").classList.toggle("hidden", n === 0);
+    $("wz-next").textContent = n === 3 ? "Save and find jobs" : "Next";
+    $("wz-error").textContent = "";
+  };
+  $("wz-back").addEventListener("click", () => show(step - 1));
+  $("wz-skip").addEventListener("click", closeModal);
+  $("wz-next").addEventListener("click", async () => {
+    if (step === 0 && !splitList($("wz-titles").value).length) {
+      $("wz-error").textContent = "Enter at least one job title.";
+      return;
+    }
+    if (step < 3) return show(step + 1);
+    const config = {
+      "titles.include": splitList($("wz-titles").value),
+      "titles.exclude": splitList($("wz-exclude").value),
+      "locations.united_states_only": $("wz-us").checked,
+      "locations.local_cities": splitList($("wz-cities").value),
+      "sources.remoteok": $("wz-remoteok").checked,
+    };
+    for (const [ats, slugs] of Object.entries(boards)) config["sources." + ats] = [...slugs];
+    const profile = { "name.first": $("wz-first").value.trim(), "name.last": $("wz-last").value.trim(),
+                      "email": $("wz-email").value.trim() };
+    $("wz-next").disabled = true;
+    const res = await fetch("/api/settings", {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ config, profile }),
+    });
+    const data = await res.json();
+    $("wz-next").disabled = false;
+    if (!res.ok) {
+      $("wz-error").textContent = Object.values(data.fields || {}).join(" ") || data.error;
+      return;
+    }
+    closeModal();
+    await loadSettings();
+    showTab("jobs");
+    runAction("ingest");
+  });
+}
+
+document.getElementById("rerun-wizard").addEventListener("click", showSetupWizard);
 
 // Find a company's job board: the server probes the supported ATS APIs for
 // slugs derived from the name. "Add" appends the slug to that source's list.
@@ -1037,7 +1262,7 @@ document.getElementById("settings-form").addEventListener("submit", async e => {
 
 // ---------- init ----------
 // First run (no config.json/profile.json yet): open straight onto Settings.
-loadSettings().then(s => { if (!s.configured) showTab("settings"); });
+loadSettings().then(s => { if (!s.configured) { showTab("settings"); showSetupWizard(); } });
 loadSummary();
 applyDefaultScoreFilter().then(loadJobs);
 loadContacts();

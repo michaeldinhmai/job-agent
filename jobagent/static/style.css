@@ -351,3 +351,21 @@ tbody tr:last-child td { border-bottom: none; }
 /* ---------- job-alert emails ---------- */
 .mail-row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-top: 0.5rem; }
 #mail-result { display: block; margin-top: 0.5rem; }
+
+/* ---------- first-run setup wizard ---------- */
+.wizard-steps { display: flex; gap: 0.4rem; list-style: none; padding: 0; margin: 0.6rem 0 1rem; counter-reset: step; }
+.wizard-steps li { flex: 1; font-size: 0.8rem; color: var(--text-dim); border-top: 3px solid var(--border); padding-top: 0.3rem; counter-increment: step; }
+.wizard-steps li::before { content: counter(step) ". "; }
+.wizard-steps li.active { color: var(--text); border-color: var(--accent); font-weight: 600; }
+.wizard-steps li.done { border-color: var(--accent); }
+.wizard-step textarea, .wizard-step input[type="text"], .wizard-step input[type="email"] { width: 100%; box-sizing: border-box; }
+.wizard-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.wizard-added { margin-top: 0.5rem; display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.wizard-added .hint { width: 100%; margin: 0; }
+.chip { display: inline-flex; gap: 0.3rem; align-items: center; border: 1px solid var(--border); border-radius: 999px; padding: 0.15rem 0.3rem 0.15rem 0.6rem; font-size: 0.85rem; }
+.chip small { color: var(--text-dim); }
+.chip button { background: none; border: none; color: var(--text-dim); cursor: pointer; padding: 0 0.2rem; font-size: 1rem; }
+.wizard-actions { display: flex; align-items: center; gap: 0.5rem; }
+.wizard-actions .spacer { flex: 1; }
+.link-button { background: none; border: none; color: var(--text-dim); text-decoration: underline; cursor: pointer; padding: 0; }
+.settings-intro { margin: 0 0 0.8rem; color: var(--text-dim); font-size: 0.85rem; }
