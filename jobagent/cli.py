@@ -26,15 +26,26 @@ def load_config(path: Path = CONFIG_PATH) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _emit(args, result: dict) -> None:
+    """With --json, print one JSON object as the last line of output. The
+    dashboard reads it and words the result for people; the lines printed
+    before it stay as the log."""
+    if getattr(args, "json", False):
+        print(json.dumps(result))
+
+
 def _run_ingest(d: Database, config: dict, only: str | None = None):
-    """Fetch + score all sources. Returns (new, seen, new_matches)."""
+    """Fetch + score all sources. Returns (new, seen, new_matches, failed),
+    where failed lists the labels of sources that couldn't be read."""
     floor = config.get("min_score", 0)
     new = seen = 0
     new_matches: list[dict] = []
+    failed: list[str] = []
 
     for label, jobs, error in sources.fetch_all(config, only=only):
         if error:
             print(f"  ! {label}: {type(error).__name__}: {error}")
+            failed.append(label)
             continue
         added = 0
         for job in jobs:
@@ -50,14 +61,15 @@ def _run_ingest(d: Database, config: dict, only: str | None = None):
         print(f"  + {label}: {added} new / {len(jobs)} listings")
 
     new_matches.sort(key=lambda j: -j["score"])
-    return new, seen, new_matches
+    return new, seen, new_matches, failed
 
 
 def cmd_ingest(args) -> None:
     config = load_config()
     with Database() as d:
-        new, seen, _ = _run_ingest(d, config, only=args.source)
+        new, seen, matches, failed = _run_ingest(d, config, only=args.source)
         print(f"\n{new} new listings ({seen} seen). Status: {d.jobs.counts()}")
+    _emit(args, {"new": new, "seen": seen, "matches": len(matches), "failed": failed})
 
 
 def cmd_digest(args) -> None:
@@ -69,19 +81,22 @@ def cmd_digest(args) -> None:
 
     config = load_config()
     with Database() as d:
-        new, seen, matches = _run_ingest(d, config)
+        new, seen, matches, failed = _run_ingest(d, config)
 
     # Job-alert emails, if a mailbox is connected in Settings.
     from . import mailbox
-    mail_note = ""
+    mail_note, mail = "", None
     if mailbox.SETTINGS_PATH.exists():
         try:
             with Database() as d:
                 r = mailbox.check(d, config)
+            mail = {k: r[k] for k in ("emails", "imported", "added", "duplicates", "trashed")}
+            mail["unrecognised"] = len(r["unrecognised"])
             mail_note = (f"{r['added']} new listing(s) from {r['imported']} job-alert email(s)"
                          + (f"; {len(r['unrecognised'])} email(s) left in the inbox" if r["unrecognised"] else ""))
         except mailbox.MailError as exc:
-            mail_note = f"job-alert emails not checked: {mailbox.message(exc.code)}"
+            mail = {"error": mailbox.message(exc.code)}
+            mail_note = f"job-alert emails not checked: {mail['error']}"
         print(mail_note)
 
     # Auto-tailor a resume for each new match, and enforce 30-day retention.
@@ -118,6 +133,8 @@ def cmd_digest(args) -> None:
         ]
     out.write_text("\n".join(lines), encoding="utf-8")
     print(f"\n{len(matches)} new matches -> {out}")
+    _emit(args, {"new": new, "seen": seen, "matches": len(matches), "failed": failed,
+                 "mail": mail, "report": out.name})
 
 
 def cmd_import_email(args) -> int:
@@ -149,6 +166,7 @@ def cmd_rescore(args) -> None:
         n = matcher.rescore_all(d.jobs, load_config())
         d.commit()
     print(f"rescored {n} listings")
+    _emit(args, {"rescored": n})
 
 
 def cmd_list(args) -> None:
@@ -293,7 +311,7 @@ def cmd_apply(args) -> None:
 TASK_NAME = "job-agent daily digest"
 
 
-def cmd_schedule(args) -> None:
+def cmd_schedule(args) -> int | None:
     """Switch the daily automation on/off, or check it. Wraps schtasks."""
     import subprocess
 
@@ -308,15 +326,26 @@ def cmd_schedule(args) -> None:
 
         result = schtasks("/query", "/fo", "list", "/v")
         if result.returncode != 0:
-            print("scheduled task not found — recreate it with:\n"
-                  '  schtasks /create /f /tn "job-agent daily digest" '
-                  f'/tr "{ROOT / "digest.bat"}" /sc daily /st 08:00')
+            print("scheduled task not found — `schedule on` creates it")
+            _emit(args, {"exists": False, "enabled": False})
             return
         wanted = ("Status:", "Next Run Time:", "Last Run Time:", "Last Result:",
                   "Scheduled Task State:")
+        info = {}
         for line in result.stdout.splitlines():
             if line.strip().startswith(wanted):
                 print(" ", line.strip())
+                key, _, value = line.strip().partition(":")
+                info.setdefault(key, value.strip())
+        never = ("", "N/A", "11/30/1999 12:00:00 AM")  # schtasks' "never run"
+        _emit(args, {
+            "exists": True,
+            "enabled": info.get("Scheduled Task State", "").lower() == "enabled",
+            "next_run": None if info.get("Next Run Time", "") in never else info["Next Run Time"],
+            "last_run": None if info.get("Last Run Time", "") in never else info["Last Run Time"],
+            # 0 = success, 267011 = has not run yet; anything else is a failed run.
+            "last_ok": info.get("Last Result", "0") in ("0", "267011"),
+        })
         return
 
     if args.state == "on" and schtasks("/query").returncode != 0:
@@ -331,7 +360,8 @@ def cmd_schedule(args) -> None:
         result = schtasks("/create", "/f", "/tr", command, "/sc", "daily", "/st", "08:00")
         if result.returncode != 0:
             print(result.stderr.strip() or result.stdout.strip())
-            return
+            _emit(args, {"ok": False})
+            return 1
     flag = "/enable" if args.state == "on" else "/disable"
     result = schtasks("/change", flag)
     if result.returncode == 0:
@@ -339,8 +369,11 @@ def cmd_schedule(args) -> None:
         if args.state == "off":
             print("(nothing runs by itself now — `python -m jobagent digest` "
                   "still works manually)")
+        _emit(args, {"ok": True, "enabled": args.state == "on"})
     else:
         print(result.stderr.strip() or result.stdout.strip())
+        _emit(args, {"ok": False})
+        return 1
 
 
 def cmd_tailor(args) -> None:
@@ -633,6 +666,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("ingest", help="fetch listings from configured sources")
     p.add_argument("--source", help="only sources whose label contains this string")
+    p.add_argument("--json", action="store_true", help="also print the result as JSON (for the dashboard)")
     p.set_defaults(func=cmd_ingest)
 
     p = sub.add_parser("import-email", help="add listings from job-alert emails (.eml/.html/.txt, or - for stdin)")
@@ -641,13 +675,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_import_email)
 
     p = sub.add_parser("rescore", help="re-apply config.json rules to stored listings")
+    p.add_argument("--json", action="store_true", help="also print the result as JSON (for the dashboard)")
     p.set_defaults(func=cmd_rescore)
 
     p = sub.add_parser("digest", help="ingest + write a new-matches report (for the scheduled task)")
+    p.add_argument("--json", action="store_true", help="also print the result as JSON (for the dashboard)")
     p.set_defaults(func=cmd_digest)
 
     p = sub.add_parser("schedule", help="daily automation switch: on / off / status")
     p.add_argument("state", choices=["on", "off", "status"])
+    p.add_argument("--json", action="store_true", help="also print the result as JSON (for the dashboard)")
     p.set_defaults(func=cmd_schedule)
 
     p = sub.add_parser("list", help="show ranked matches")

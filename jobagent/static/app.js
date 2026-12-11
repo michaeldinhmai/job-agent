@@ -634,15 +634,53 @@ function showActionOutput(text, kind) {
   el.className = "action-output" + (kind ? " " + kind : "");
 }
 
-async function runAction(name, endpoint, method) {
-  showActionOutput(`running ${name}…`, "");
-  const res = await fetch(endpoint, { method: method || "POST" });
-  const data = await res.json();
-  if (data.ok === false) {
-    showActionOutput(`${name} failed: ${(data.stderr || "").split("\n").pop() || "see terminal"}`, "error");
+// The pipeline endpoints return a structured "result" (counts, failed
+// boards) or an "error" code; these turn them into sentences for people.
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const ACTION_ERRORS = {
+  not_configured: "Finish setting up first: open Settings, fill in what you're looking for, and click Save.",
+  timeout: "That took too long and was stopped. Check your internet connection and try again.",
+};
+function describeIngest(r) {
+  let text = r.new === 0 ? "No new jobs since last time."
+    : `Found ${plural(r.new, "new job")}` +
+      (r.matches === r.new ? "." : `, ${r.matches} of them a good match for your search.`);
+  if (r.failed?.length) {
+    const names = r.failed.map(label => label.split(":").pop()).join(", ");
+    text += ` Couldn't read ${plural(r.failed.length, "job board")} (${names}): it may have moved. ` +
+      `Use "Find a company's job board" in Settings to look it up again.`;
+  }
+  return text;
+}
+function describeMail(m) {
+  if (!m) return "";
+  if (m.error) return ` Job-alert emails weren't checked: ${m.error}`;
+  return m.emails === 0 ? "" : ` ${plural(m.added, "more job")} from your job-alert emails.`;
+}
+const ACTIONS = {
+  ingest: { endpoint: "/api/actions/ingest", busy: "Looking for new jobs…", failed: "finding new jobs",
+            describe: describeIngest },
+  rescore: { endpoint: "/api/actions/rescore", busy: "Re-ranking your jobs…", failed: "re-ranking your jobs",
+             describe: r => `Re-ranked ${plural(r.rescored, "job")} using your current settings.` },
+  digest: { endpoint: "/api/actions/digest", busy: "Running the daily check…", failed: "running the daily check",
+            describe: r => describeIngest(r) + describeMail(r.mail) +
+              ` Today's summary is saved as ${r.report} in the reports folder.` },
+};
+
+async function runAction(name) {
+  const action = ACTIONS[name];
+  showActionOutput(action.busy, "");
+  let data;
+  try {
+    data = await (await fetch(action.endpoint, { method: "POST" })).json();
+  } catch {
+    data = { ok: false, error: "unreachable" };
+  }
+  if (data.ok && data.result) {
+    showActionOutput(action.describe(data.result), data.result.failed?.length ? "error" : "success");
   } else {
-    const lastLine = (data.stdout || "").trim().split("\n").pop() || `${name} done`;
-    showActionOutput(lastLine, "success");
+    showActionOutput(ACTION_ERRORS[data.error] ||
+      `Something went wrong while ${action.failed}. Try again in a minute; if it keeps happening, see FAQ & help.`, "error");
   }
   loadSummary();
   loadJobs();
@@ -650,34 +688,47 @@ async function runAction(name, endpoint, method) {
   return data;
 }
 
+// schtasks dates look like "12/11/2026 8:00:00 AM"; show "Fri 8:00 AM".
+function friendlyTime(s) {
+  const d = new Date(s);
+  return isNaN(d) ? s : d.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+}
 async function loadScheduleStatus() {
-  const data = await (await fetch("/api/actions/schedule")).json();
   const el = document.getElementById("schedule-status");
-  el.textContent = "schedule: " + ((data.stdout || "").trim() || (data.ok ? "unknown" : "error"));
+  let r;
+  try { r = (await (await fetch("/api/actions/schedule")).json()).result; } catch { r = null; }
+  if (!r) { el.textContent = "Daily check: unavailable on this computer"; return; }
+  el.textContent = r.enabled
+    ? "Daily check: on" + (r.next_run ? `, next ${friendlyTime(r.next_run)}` : "")
+    : "Daily check: off";
+  if (r.exists && r.last_run && !r.last_ok) el.textContent += " (last run didn't finish; see FAQ & help)";
 }
 
-document.getElementById("action-ingest").addEventListener("click", () => runAction("ingest", "/api/actions/ingest"));
+async function setSchedule(state) {
+  showActionOutput(state === "on" ? "Turning the daily check on…" : "Turning the daily check off…", "");
+  let r;
+  try {
+    r = (await (await fetch("/api/actions/schedule", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state }),
+    })).json()).result;
+  } catch { r = null; }
+  if (r?.ok) {
+    showActionOutput(state === "on"
+      ? "Daily check is on: job-agent will look for new jobs every day at 8:00 AM while your computer is on."
+      : "Daily check is off. You can still click Run daily check now any time.", "success");
+  } else {
+    showActionOutput("Couldn't change the daily check. It needs Windows; on other computers, run it yourself with Run daily check now.", "error");
+  }
+  loadScheduleStatus();
+}
+
+document.getElementById("action-ingest").addEventListener("click", () => runAction("ingest"));
 document.getElementById("action-check-email").addEventListener("click", e => checkEmail(e.currentTarget));
-document.getElementById("action-rescore").addEventListener("click", () => runAction("rescore", "/api/actions/rescore"));
-document.getElementById("action-digest").addEventListener("click", () => runAction("digest", "/api/actions/digest"));
-document.getElementById("action-schedule-on").addEventListener("click", async () => {
-  showActionOutput("turning schedule on…", "");
-  await fetch("/api/actions/schedule", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ state: "on" }),
-  });
-  showActionOutput("schedule turned on", "success");
-  loadScheduleStatus();
-});
-document.getElementById("action-schedule-off").addEventListener("click", async () => {
-  showActionOutput("turning schedule off…", "");
-  await fetch("/api/actions/schedule", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ state: "off" }),
-  });
-  showActionOutput("schedule turned off", "success");
-  loadScheduleStatus();
-});
+document.getElementById("action-rescore").addEventListener("click", () => runAction("rescore"));
+document.getElementById("action-digest").addEventListener("click", () => runAction("digest"));
+document.getElementById("action-schedule-on").addEventListener("click", () => setSchedule("on"));
+document.getElementById("action-schedule-off").addEventListener("click", () => setSchedule("off"));
 
 // ---------- notes & history ----------
 async function loadTimeline(id) {
@@ -817,7 +868,7 @@ function readField(f, i) {
       const key = (at < 0 ? line : line.slice(0, at)).trim();
       const weight = at < 0 ? 1 : Number(line.slice(at + 1).trim());
       if (!key) continue;
-      if (!Number.isInteger(weight)) throw new Error(`"${line.trim()}": weight must be a whole number`);
+      if (!Number.isInteger(weight)) throw new Error(`"${line.trim()}": the number after the colon must be a whole number, for example python: 10`);
       out[key] = weight;
     }
     return out;
@@ -1127,7 +1178,7 @@ function showSetupWizard() {
     closeModal();
     await loadSettings();
     showTab("jobs");
-    runAction("ingest", "/api/actions/ingest");
+    runAction("ingest");
   });
 }
 

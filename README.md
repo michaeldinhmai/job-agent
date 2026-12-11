@@ -86,11 +86,11 @@ which has every option:
    upload your resume (.docx). job-agent keeps a copy in its `resume/` folder
    (never committed), and Tailor, Apply and AI match all work from it. You can
    type the path to a .docx elsewhere on your computer instead.
-5. Click **Save settings**, then **Ingest** in the top bar to pull your first
+5. Click **Save settings**, then **Find new jobs** in the top bar to pull your first
    listings.
 
 You can come back to Settings any time. When you change search rules, click
-**Rescore** to re-rank listings you already have.
+**Re-rank jobs** to re-rank listings you already have.
 
 ## Using the dashboard
 
@@ -194,7 +194,7 @@ the session cookie is saved, in the git-ignored `auth/` folder.
 
 ## Daily automation
 
-Turn on the schedule from the dashboard's top bar (**Turn on**), or with
+Turn on the daily check from the dashboard's top bar (**Turn on** next to "Daily check"), or with
 `python -m jobagent schedule on`. Every morning at 8:00 it runs `digest`,
 which:
 
@@ -361,7 +361,7 @@ More answers in the [FAQ](docs/FAQ.md).
   job board. Use **Find a company's job board** again and replace the old
   entry. One failing source never stops the others.
 - **The ranking looks wrong**: open the listing and read why it scored the
-  way it did, adjust your keyword weights in Settings, then **Rescore**.
+  way it did, adjust your keyword weights in Settings, then **Re-rank jobs**.
 - **A form field isn't filled**: run `apply` with
   `--headless --screenshot s.png` to see what happened without opening a
   window.
