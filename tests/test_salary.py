@@ -1,14 +1,12 @@
-"""Salary extraction tests. Run: python test_salary.py
+"""Salary extraction tests. Run: python tests/test_salary.py
 
 Every case below is a real posting shape that broke the parser at some point.
 The parser is intentionally conservative: a wrong number is worse than no
 number, because a comp floor gets filtered on it.
 """
 
-import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+from support import main  # noqa: E402 - also puts the repo on sys.path
 from jobagent import salary as sal  # noqa: E402
 
 # (label, jd text, expected (min, max))
@@ -74,7 +72,7 @@ CASES = [
 ]
 
 
-def main() -> int:
+def run_cases() -> int:
     failures = 0
     for label, text, want in CASES:
         got = sal.parse_salary(text)
@@ -95,9 +93,8 @@ def main() -> int:
         failures += not ok
         print(f"{'ok  ' if ok else 'FAIL'} format_salary{args} -> {got!r}")
 
-    print("\nall passed" if not failures else f"\n{failures} failed")
-    return 1 if failures else 0
+    return failures
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main(run_cases())

@@ -296,18 +296,16 @@ These are deliberate choices, not missing features:
 ## Development
 
 ```bash
-python test_matcher.py      # scoring rules
-python test_locations.py    # location parsing
-python test_salary.py       # salary parsing
-python test_sources.py      # every job-board adapter, against recorded responses
-python test_cli.py          # commands, ingest, rescore
-python test_security.py     # CSRF, SQL injection, loopback-only
-python test_settings.py     # Settings tab API
-python test_features.py     # pipeline board, keyword suggestions, board finder
-python test_webapp.py       # dashboard API: jobs, contacts, export, actions
-python test_autotailor.py   # resume tailoring never invents text; gap report
-node test_xss.js            # dashboard XSS guards
+python tests/run_all.py            # everything
+python tests/run_all.py llm alerts # only files whose name matches
+python tests/test_webapp.py        # one file, with a line per check
 ```
+
+Tests live in `tests/`, one plain script per area (`test_sources.py` for the
+job-board adapters, `test_security.py` for CSRF and SQL injection, and so
+on), with recorded responses and sample emails in `tests/fixtures/`. There's
+no test framework: a check is a function marked `@check` (from
+`tests/support.py`) that uses `assert`.
 
 The tests use temporary databases, fixture configs and recorded API
 responses. They never touch your `jobs.db` or config files and need no

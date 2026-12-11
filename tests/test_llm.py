@@ -1,5 +1,5 @@
 """AI summary / resume match tests. No network, no real key.
-Run: python test_llm.py
+Run: python tests/test_llm.py
 
 Provider calls go through each SDK with a mock HTTP transport, so the request
 shape and error mapping are checked without spending anything.
@@ -7,7 +7,6 @@ shape and error mapping are checked without spending anything.
 
 import json
 import os
-import sys
 import tempfile
 from pathlib import Path
 
@@ -18,11 +17,10 @@ import keyring.backend
 import keyring.errors
 import openai
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+from support import ROOT, check, main  # noqa: E402 - also puts the repo on sys.path
 from jobagent import llm, webapp  # noqa: E402
 from jobagent.db import Database  # noqa: E402
 
-CHECKS = []
 RESUME = ("Jane Doe\nManaged a team of 5 support agents across two shifts.\n"
           "Built weekly reporting in Excel for 40 client accounts.\n")
 JD = "We need someone to lead a customer support team and report on metrics. " * 5
@@ -40,11 +38,6 @@ GOOD = {
     "gaps": ["SQL"],
 }
 KEY = "sk-test-0123456789abcd"
-
-
-def check(fn):
-    CHECKS.append(fn)
-    return fn
 
 
 def mocked(sdk, handler):
@@ -107,7 +100,7 @@ def validate_settings_rejects_bad_input_and_fills_default_model():
 @check
 def every_error_code_has_a_message_and_none_leak_details():
     import re as _re
-    src = (Path(__file__).parent / "jobagent" / "llm.py").read_text(encoding="utf-8")
+    src = (ROOT / "jobagent" / "llm.py").read_text(encoding="utf-8")
     codes = set(_re.findall(r'raise LLMError\("([a-z_]+)"\)', src))
     assert codes and codes <= set(llm.MESSAGES), codes - set(llm.MESSAGES)
     assert llm.message("bad_key", "openai") == "OpenAI rejected the API key. Check it, or replace it."
@@ -116,7 +109,7 @@ def every_error_code_has_a_message_and_none_leak_details():
 
 @check
 def llm_json_is_git_ignored():
-    text = (Path(__file__).parent / ".gitignore").read_text(encoding="utf-8")
+    text = (ROOT / ".gitignore").read_text(encoding="utf-8")
     assert "\nllm.json\n" in text
 
 
@@ -304,19 +297,5 @@ def match_with_key_returns_grounded_result_and_maps_errors_to_502(client, jid):
     assert r.status_code == 502 and "rate limit" in r.get_json()["error"]
 
 
-def main():
-    failures = 0
-    for fn in CHECKS:
-        try:
-            fn()
-        except Exception as exc:  # noqa: BLE001 - report, don't mask
-            failures += 1
-            print(f"FAIL {fn.__name__}\n       {type(exc).__name__}: {exc}")
-        else:
-            print(f"ok   {fn.__name__}")
-    print("\nall passed" if not failures else f"\n{failures} failed")
-    return 1 if failures else 0
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

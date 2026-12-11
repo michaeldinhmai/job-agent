@@ -1,4 +1,4 @@
-"""Settings API tests (setup screen + Settings tab). Run: python test_settings.py
+"""Settings API tests (setup screen + Settings tab). Run: python tests/test_settings.py
 
 Runs against copies of the .example.json templates in a temp dir — it never
 reads or writes the real config.json / profile.json.
@@ -6,12 +6,10 @@ reads or writes the real config.json / profile.json.
 
 import json
 import shutil
-import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT))
+from support import ROOT, check, main  # noqa: E402 - also puts the repo on sys.path
 from jobagent import webapp  # noqa: E402
 
 
@@ -32,6 +30,7 @@ def with_temp_settings(fn):
     return run
 
 
+@check
 @with_temp_settings
 def first_run_starts_blank(tmp, client):
     s = client.get("/api/settings").get_json()
@@ -43,6 +42,7 @@ def first_run_starts_blank(tmp, client):
     assert not (tmp / "config.json").exists(), "GET must not write anything"
 
 
+@check
 @with_temp_settings
 def save_writes_fields_and_keeps_the_rest(tmp, client):
     r = client.put("/api/settings", json={
@@ -69,6 +69,7 @@ def save_writes_fields_and_keeps_the_rest(tmp, client):
     assert client.get("/api/settings").get_json()["configured"] is True
 
 
+@check
 @with_temp_settings
 def bad_input_is_rejected_and_nothing_written(tmp, client):
     for payload in (
@@ -84,6 +85,7 @@ def bad_input_is_rejected_and_nothing_written(tmp, client):
     assert not (tmp / "config.json").exists() and not (tmp / "profile.json").exists()
 
 
+@check
 @with_temp_settings
 def cross_origin_save_is_blocked(tmp, client):
     r = client.put("/api/settings", json={"profile": {"email": "x@y.z"}},
@@ -92,6 +94,7 @@ def cross_origin_save_is_blocked(tmp, client):
     assert not (tmp / "profile.json").exists()
 
 
+@check
 @with_temp_settings
 def resume_upload_saves_docx_and_sets_the_path(tmp, client):
     import io
@@ -128,24 +131,5 @@ def resume_upload_saves_docx_and_sets_the_path(tmp, client):
         webapp.RESUME_UPLOAD = real
 
 
-CHECKS = [first_run_starts_blank, save_writes_fields_and_keeps_the_rest,
-          bad_input_is_rejected_and_nothing_written, cross_origin_save_is_blocked,
-          resume_upload_saves_docx_and_sets_the_path]
-
-
-def main() -> int:
-    failures = 0
-    for fn in CHECKS:
-        try:
-            fn()
-        except Exception as exc:  # noqa: BLE001 - report, don't mask
-            failures += 1
-            print(f"FAIL {fn.__name__}\n       {type(exc).__name__}: {exc}")
-        else:
-            print(f"ok   {fn.__name__}")
-    print("\nall passed" if not failures else f"\n{failures} failed")
-    return 1 if failures else 0
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

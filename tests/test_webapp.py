@@ -1,20 +1,18 @@
 """Dashboard API tests for the endpoints that change or export data.
-Run: python test_webapp.py
+Run: python tests/test_webapp.py
 
 A throwaway database and a fixture config; never touches jobs.db or config.json.
 """
 
 import csv
 import io
-import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+from support import check, main  # noqa: E402 - also puts the repo on sys.path
 from jobagent import webapp  # noqa: E402
 from jobagent.db import Database  # noqa: E402
 
-CHECKS = []
 
 CONFIG = {
     "titles": {"include": ["analyst"], "exclude": []},
@@ -24,11 +22,6 @@ CONFIG = {
                   "local_cities": ["Chicago"]},
     "min_score": 5,
 }
-
-
-def check(fn):
-    CHECKS.append(fn)
-    return fn
 
 
 def sandbox(fn):
@@ -265,19 +258,5 @@ def funnel_counts_interviews_that_ended_in_rejection(client):
     assert sum(g["applied"] for g in data["by_score"]) == 2
 
 
-def main() -> int:
-    failures = 0
-    for fn in CHECKS:
-        try:
-            fn()
-        except Exception as exc:  # noqa: BLE001 - report, don't mask
-            failures += 1
-            print(f"FAIL {fn.__name__}\n       {type(exc).__name__}: {exc}")
-        else:
-            print(f"ok   {fn.__name__}")
-    print("\nall passed" if not failures else f"\n{failures} failed")
-    return 1 if failures else 0
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()
