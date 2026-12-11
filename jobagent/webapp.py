@@ -141,7 +141,7 @@ SETTINGS_FIELDS = [
     ("profile", "address.state", "text", "State", "", "Profile"),
     ("profile", "linkedin", "text", "LinkedIn URL", "", "Profile"),
     ("profile", "resume_path", "text", "Resume file (.docx)",
-     "Full path on this computer, e.g. C:\\Users\\you\\resume.docx", "Profile"),
+     "Upload your resume, or type the full path to a .docx on this computer.", "Profile"),
     ("profile", "questions.work_authorization_us", _YES_NO, "Authorized to work in the US?", "",
      "Application answers"),
     ("profile", "questions.require_sponsorship", _YES_NO, "Need visa sponsorship?", "",
@@ -287,6 +287,40 @@ def api_settings_put():
     if updates["config"]:
         warnings.append("Search rules changed: run Rescore to re-rank stored listings.")
     return jsonify({"ok": True, "warnings": warnings})
+
+
+RESUME_UPLOAD = ROOT / "resume" / "resume.docx"  # resume/ is git-ignored
+MAX_RESUME_BYTES = 5_000_000
+
+
+@app.post("/api/resume")
+def api_resume_upload():
+    """Save an uploaded .docx as the resume Tailor, Apply and AI match work from."""
+    from . import resume as rz
+
+    f = request.files.get("file")
+    if not f or not f.filename.lower().endswith(".docx"):
+        return jsonify({"error": "Choose a Word resume (.docx)."}), 400
+    data = f.read(MAX_RESUME_BYTES + 1)
+    if len(data) > MAX_RESUME_BYTES:
+        return jsonify({"error": "That file is over 5 MB."}), 400
+    RESUME_UPLOAD.parent.mkdir(parents=True, exist_ok=True)
+    tmp = RESUME_UPLOAD.with_suffix(".upload")
+    tmp.write_bytes(data)
+    try:
+        text = rz.read_docx(tmp)
+    except Exception:  # noqa: BLE001 - any parse failure means "not a usable .docx"
+        tmp.unlink(missing_ok=True)
+        return jsonify({"error": "That file couldn't be read as a Word document."}), 400
+    if not text.strip():
+        tmp.unlink(missing_ok=True)
+        return jsonify({"error": "That document has no text in it."}), 400
+    tmp.replace(RESUME_UPLOAD)
+    profile, _ = _load_settings_file("profile")
+    profile["resume_path"] = str(RESUME_UPLOAD)
+    _write_json_atomic(PROFILE_PATH, profile)
+    return jsonify({"resume_path": str(RESUME_UPLOAD), "filename": f.filename,
+                    "words": len(text.split()), "preview": text[:300]})
 
 
 @app.get("/api/boards/find")

@@ -92,8 +92,45 @@ def cross_origin_save_is_blocked(tmp, client):
     assert not (tmp / "profile.json").exists()
 
 
+@with_temp_settings
+def resume_upload_saves_docx_and_sets_the_path(tmp, client):
+    import io
+    from docx import Document
+
+    real = webapp.RESUME_UPLOAD
+    webapp.RESUME_UPLOAD = tmp / "resume" / "resume.docx"
+    try:
+        doc = Document()
+        doc.add_paragraph("Jordan Example")
+        doc.add_paragraph("Managed a support team of 6 and cut response time by 30%.")
+        buf = io.BytesIO()
+        doc.save(buf)
+
+        def upload(data, name):
+            return client.post("/api/resume", data={"file": (io.BytesIO(data), name)},
+                               content_type="multipart/form-data")
+
+        r = upload(buf.getvalue(), "My Resume.docx")
+        assert r.status_code == 200, r.get_json()
+        assert r.get_json()["words"] == 14, r.get_json()
+        profile = json.loads((tmp / "profile.json").read_text(encoding="utf-8"))
+        assert profile["resume_path"] == str(webapp.RESUME_UPLOAD)
+        assert webapp._resume_text()[0].startswith("Jordan Example")
+
+        before = webapp.RESUME_UPLOAD.read_bytes()
+        assert upload(b"not a docx", "resume.docx").status_code == 400
+        assert upload(buf.getvalue(), "resume.pdf").status_code == 400
+        assert webapp.RESUME_UPLOAD.read_bytes() == before  # a bad upload keeps the old resume
+        assert client.post("/api/resume", data={"file": (io.BytesIO(buf.getvalue()), "r.docx")},
+                           content_type="multipart/form-data",
+                           headers={"Origin": "https://evil.example"}).status_code == 403
+    finally:
+        webapp.RESUME_UPLOAD = real
+
+
 CHECKS = [first_run_starts_blank, save_writes_fields_and_keeps_the_rest,
-          bad_input_is_rejected_and_nothing_written, cross_origin_save_is_blocked]
+          bad_input_is_rejected_and_nothing_written, cross_origin_save_is_blocked,
+          resume_upload_saves_docx_and_sets_the_path]
 
 
 def main() -> int:
