@@ -201,5 +201,28 @@ def start_script_installs_only_what_changed():
             start.VENV, start.run = real
 
 
+@check
+def installed_app_keeps_data_out_of_its_install_folder():
+    import os
+    import subprocess
+    import sys as _sys
+
+    def root(code, **env):
+        out = subprocess.run([_sys.executable, "-c", code + "from jobagent import db, cli; "
+                              "print(db.ROOT); print(cli.CONFIG_PATH.parent)"],
+                             capture_output=True, text=True, cwd=str(Path(__file__).resolve().parent.parent),
+                             env={**os.environ, **env}, check=True).stdout.split("\n")
+        assert out[0] == out[1], out  # the config file follows the data folder
+        return out[0]
+
+    repo = str(Path(__file__).resolve().parent.parent)
+    clean = {"JOB_AGENT_HOME": ""}
+    assert root("", **clean) == repo
+    if _sys.platform == "win32":  # the installer is Windows-only
+        frozen = root("import sys; sys.frozen = True; ", JOB_AGENT_HOME="", LOCALAPPDATA="C:\\Data")
+        assert frozen == "C:\\Data\\job-agent", frozen
+    assert root("", JOB_AGENT_HOME=repo + "-elsewhere") == repo + "-elsewhere"
+
+
 if __name__ == "__main__":
     main()

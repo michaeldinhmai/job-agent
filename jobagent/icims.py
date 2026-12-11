@@ -28,7 +28,7 @@ from pathlib import Path
 
 from playwright.sync_api import TimeoutError as PWTimeout, sync_playwright
 
-ROOT = Path(__file__).resolve().parent.parent
+from .db import ROOT  # noqa: E402 - the data folder (see db._data_dir)
 AUTH_DIR = ROOT / "auth"
 PROFILE_PATH = ROOT / "profile.json"
 

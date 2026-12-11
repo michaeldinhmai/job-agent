@@ -6,9 +6,16 @@ full detail.
 ## Getting started
 
 **Do I need to know how to code?**
-No. Install Python, double-click the start script (`start.bat` on Windows,
-`start.command` on macOS, `start.sh` on Linux), and everything else happens
-in your browser. See the [Quickstart](../README.md#quickstart).
+No. On Windows, download and run `job-agent-setup.exe` from the project's
+[Releases page](https://github.com/michaeldinhmai/job-agent/releases/latest);
+then open job-agent from the Start menu. On macOS and Linux, install Python
+and double-click the start script. Everything else happens in your browser.
+See the [Quickstart](../README.md#quickstart).
+
+**Windows says it "protected your PC". Is the installer safe?**
+That warning appears for any app that isn't signed with a paid certificate.
+The installer is built automatically from this project's public code on
+GitHub. Click **More info**, then **Run anyway**.
 
 **Does it cost anything?**
 job-agent is free and open source. The only optional cost is the AI summary
@@ -110,7 +117,9 @@ only when you click the button.
 ## Privacy and your data
 
 **Where is my data stored?**
-On your computer, in the job-agent folder: `jobs.db` (listings and
+On your computer: in `%LOCALAPPDATA%\job-agent` if you used the Windows
+installer (paste that into File Explorer's address bar), otherwise in the
+job-agent folder: `jobs.db` (listings and
 history), `config.json` (search settings), `profile.json` (contact details),
 and the `resume/` folder. These files are never uploaded or committed to
 git.
@@ -131,14 +140,17 @@ somewhere safe.
 ## Updating and removing
 
 **How do I update to a new version?**
-If you used `git clone`, run `git pull`. If you downloaded a ZIP, download
+Windows installer: download and run the new `job-agent-setup.exe`; your
+settings and listings are kept. If you used `git clone`, run `git pull`. If you downloaded a ZIP, download
 the new one, unzip it, and copy the files from the backup list above into
 the new folder. Then run the start script; it installs anything new.
 
 **How do I uninstall it?**
 Turn off the daily schedule first if you turned it on (**Turn off** in the
-top bar), and remove your API key if you saved one (see above). Then delete the
-job-agent folder.
+top bar), and remove your API key if you saved one (see above). Then, if you used the
+Windows installer, remove job-agent in **Settings > Apps**; otherwise delete
+the job-agent folder. Your data stays in `%LOCALAPPDATA%\job-agent` (or the
+job-agent folder) until you delete it.
 
 **Something went wrong during setup.**
 Run the start script again; it picks up where it left off. See

@@ -32,7 +32,7 @@ from pathlib import Path
 
 from .db import Database
 
-ROOT = Path(__file__).resolve().parent.parent
+from .db import ROOT  # noqa: E402 - the data folder (see db._data_dir)
 VARIANTS_PATH = ROOT / "variants.json"
 TAILORED_DIR = ROOT / "resume" / "tailored"
 RETENTION_DAYS = 30

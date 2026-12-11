@@ -30,7 +30,14 @@ Questions? See the [FAQ](docs/FAQ.md).
 
 ## Quickstart
 
-You need [Python 3.11 or newer](https://www.python.org/downloads/). On
+**Windows, easiest:** download `job-agent-setup.exe` from the
+[latest release](https://github.com/michaeldinhmai/job-agent/releases/latest)
+and run it. Nothing else to install. Windows may say it "protected your PC"
+because the installer isn't signed: click **More info**, then **Run anyway**.
+job-agent then opens from the Start menu or the desktop shortcut, and your
+settings and listings are kept in `%LOCALAPPDATA%\job-agent`.
+
+**macOS, Linux, or running from source on Windows:** you need [Python 3.11 or newer](https://www.python.org/downloads/). On
 Windows, tick **Add python.exe to PATH** when installing it.
 
 1. Download job-agent: the green **Code** button on GitHub, then
