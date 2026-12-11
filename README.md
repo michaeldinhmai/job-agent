@@ -26,6 +26,8 @@ resume and job history stay in local files that are never committed.
 
 *Screenshots use fictional demo data.*
 
+Questions? See the [FAQ](docs/FAQ.md).
+
 ## Quickstart
 
 You need [Python 3.11 or newer](https://www.python.org/downloads/). On
@@ -301,6 +303,8 @@ test_*.py  tests/fixtures/                                          tests
 ```
 
 ## Troubleshooting
+
+More answers in the [FAQ](docs/FAQ.md).
 
 - **`ModuleNotFoundError: No module named 'flask'`**: you're running a
   Python outside the project's environment. Use the start script, or run
