@@ -19,6 +19,8 @@ variants.json
 
 # Your AI provider API key (Settings > AI). Never commit it.
 llm.json
+# Email address and server for the alert-email check (the password is in the OS credential store).
+mail.json
 
 # Machine-specific local tooling config (e.g. preview-server launch configs).
 # Local Claude Code settings stay private; the project skills in .claude/skills/ are shared.

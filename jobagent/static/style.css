@@ -343,3 +343,7 @@ tbody tr:last-child td { border-bottom: none; }
 
 /* ---------- resume upload ---------- */
 .resume-upload { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.4rem; }
+
+/* ---------- job-alert emails ---------- */
+.mail-row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-top: 0.5rem; }
+#mail-result { display: block; margin-top: 0.5rem; }

@@ -71,6 +71,19 @@ def cmd_digest(args) -> None:
     with Database() as d:
         new, seen, matches = _run_ingest(d, config)
 
+    # Job-alert emails, if a mailbox is connected in Settings.
+    from . import mailbox
+    mail_note = ""
+    if mailbox.SETTINGS_PATH.exists():
+        try:
+            with Database() as d:
+                r = mailbox.check(d, config)
+            mail_note = (f"{r['added']} new listing(s) from {r['imported']} job-alert email(s)"
+                         + (f"; {len(r['unrecognised'])} email(s) left in the inbox" if r["unrecognised"] else ""))
+        except mailbox.MailError as exc:
+            mail_note = f"job-alert emails not checked: {mailbox.message(exc.code)}"
+        print(mail_note)
+
     # Auto-tailor a resume for each new match, and enforce 30-day retention.
     for j in matches:
         try:
@@ -92,6 +105,8 @@ def cmd_digest(args) -> None:
         f"**{len(matches)} new match(es)** at score >= {config.get('min_score', 0)}.",
         "",
     ]
+    if mail_note:
+        lines += [mail_note[0].upper() + mail_note[1:] + ".", ""]
     for j in matches:
         lines += [
             f"## [{j['id']}] {j['title']} — {j['company'] or j['source']}  (score {j['score']})",
