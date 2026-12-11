@@ -223,5 +223,6 @@ def installed_app_keeps_data_out_of_its_install_folder():
         assert frozen == "C:\\Data\\job-agent", frozen
     assert root("", JOB_AGENT_HOME=repo + "-elsewhere") == repo + "-elsewhere"
 
+
 if __name__ == "__main__":
     main()
