@@ -21,7 +21,9 @@ variants.json
 llm.json
 
 # Machine-specific local tooling config (e.g. preview-server launch configs).
-.claude/
+# Local Claude Code settings stay private; the project skills in .claude/skills/ are shared.
+.claude/*
+!.claude/skills/
 
 # Personal project journal / outreach notes — not general app docs.
 TODO.md

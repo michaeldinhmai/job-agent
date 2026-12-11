@@ -1,0 +1,19 @@
+ <https://www.ziprecruiter.com/km/LOGO123?tsid=1>
+
+ Hi Alex,
+
+ Here's a NEW job at Example Staffing.
+
+ Operations Program Manager
+ <https://www.ziprecruiter.com/km/JOBTOKEN1?tsid=1&auth_token=SECRET_TOKEN&contact_id=abc123&expires=1>
+ * Example Staffing
+ * Springfield, IL • In-person
+ *
+$40 - $50 / hr
+
+ 1-Click Apply <https://www.ziprecruiter.com/km/APPLY1?tsid=1&auth_token=SECRET_TOKEN>
+
+ View Details <https://www.ziprecruiter.com/km/JOBTOKEN1?tsid=1&auth_token=SECRET_TOKEN>
+
+ View More Jobs <https://www.ziprecruiter.com/km/MOREJOBS?tsid=1>
+Privacy Policy <https://www.ziprecruiter.com/ekm/PRIVACY?tsid=1> | Unsubscribe <https://www.ziprecruiter.com/ekm/UNSUB?tsid=1>
