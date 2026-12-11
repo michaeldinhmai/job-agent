@@ -340,3 +340,6 @@ tbody tr:last-child td { border-bottom: none; }
 .funnel-table { border-collapse: collapse; font-size: 0.85rem; width: auto; min-width: 20rem; }
 .funnel-table th, .funnel-table td { padding: 0.3rem 0.7rem; text-align: left; border-bottom: 1px solid var(--border); }
 .funnel-table small { color: var(--text-dim); }
+
+/* ---------- resume upload ---------- */
+.resume-upload { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.4rem; }

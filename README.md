@@ -26,6 +26,8 @@ resume and job history stay in local files that are never committed.
 
 *Screenshots use fictional demo data.*
 
+Questions? See the [FAQ](docs/FAQ.md).
+
 ## Quickstart
 
 You need [Python 3.11 or newer](https://www.python.org/downloads/). On
@@ -68,8 +70,11 @@ The dashboard runs at <http://127.0.0.1:5151>. On the first run it opens on the
 3. **Sources:** type a company name into **Find a company's job board** and
    click **Add** on what it finds, or paste board names directly. RemoteOK is
    one checkbox away if you want a broad feed.
-4. **Profile** and **Application answers:** your name, email, phone, LinkedIn,
-   resume path and standard yes/no answers. These are used to pre-fill forms.
+4. **Profile** and **Application answers:** your name, email, phone, LinkedIn
+   and standard yes/no answers, used to pre-fill forms. Under **Resume file**,
+   upload your resume (.docx). job-agent keeps a copy in its `resume/` folder
+   (never committed), and Tailor, Apply and AI match all work from it. You can
+   type the path to a .docx elsewhere on your computer instead.
 5. Click **Save settings**, then **Ingest** in the top bar to pull your first
    listings.
 
@@ -320,6 +325,8 @@ test_*.py  tests/fixtures/                                          tests
 ```
 
 ## Troubleshooting
+
+More answers in the [FAQ](docs/FAQ.md).
 
 - **`ModuleNotFoundError: No module named 'flask'`**: you're running a
   Python outside the project's environment. Use the start script, or run
