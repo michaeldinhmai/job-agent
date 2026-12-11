@@ -808,6 +808,7 @@ async function loadSettings() {
   loadSuggestions();
   loadBoardFinder();
   loadResumeUpload();
+  loadMailSettings();
   return s;
 }
 
@@ -864,6 +865,97 @@ function loadResumeUpload() {
     if (!res.ok) { status.textContent = data.error; e.target.value = ""; return; }
     pathInput.value = data.resume_path;
     status.textContent = `Saved ${data.filename} (${data.words} words). Tailor, Apply and AI match will use it.`;
+  });
+}
+
+// Job-alert emails: connect a mailbox with an app password, then job-agent
+// reads alert emails itself (Check email now, and the daily schedule).
+async function loadMailSettings() {
+  const actions = document.querySelector("#settings-form .settings-actions");
+  if (!actions) return;
+  document.getElementById("mail-settings")?.remove();
+  actions.insertAdjacentHTML("beforebegin", `<fieldset id="mail-settings"><legend>Job-alert emails</legend></fieldset>`);
+  const box = document.getElementById("mail-settings");
+  const mail = await (await fetch("/api/mail")).json();
+  const intro = `<p class="hint">Get job alerts by email from LinkedIn, Indeed, Glassdoor or ZipRecruiter?
+    Connect your email and job-agent adds those jobs for you: when you click <b>Check email now</b>,
+    and every morning if the daily schedule is on.</p>`;
+  if (mail.connected) {
+    box.insertAdjacentHTML("beforeend", intro + `
+      <div class="setting">
+        <div>Connected: <b>${escapeHtml(mail.address)}</b></div>
+        <small>${mail.trash ? "Alert emails that jobs were added from move to Trash, so they aren't added twice."
+                            : "Alert emails stay in your inbox; jobs you already have are skipped."}</small>
+        <div class="mail-row">
+          <button type="button" class="primary" id="mail-check">Check email now</button>
+          <button type="button" id="mail-disconnect">Disconnect</button>
+        </div>
+        <div id="mail-result" class="action-output"></div>
+      </div>`);
+    document.getElementById("mail-check").addEventListener("click", async e => {
+      const out = document.getElementById("mail-result");
+      e.target.disabled = true;
+      out.textContent = "Checking your email…";
+      const res = await fetch("/api/mail/check", { method: "POST" });
+      const r = await res.json();
+      e.target.disabled = false;
+      if (!res.ok) { out.textContent = r.error; return; }
+      out.innerHTML = `${r.added} new listing(s) added from ${r.imported} alert email(s)` +
+        (r.duplicates ? `, ${r.duplicates} you already had` : "") + "." +
+        (r.trashed ? ` ${r.trashed} email(s) moved to Trash.` : "") +
+        (r.unrecognised.length ? `<br>Left in your inbox (no jobs recognised): ${r.unrecognised.map(escapeHtml).join("; ")}` : "") +
+        (r.emails === 0 ? " No job-alert emails from the last 14 days." : "");
+      loadJobs(); loadSummary(); loadFilterOptions();
+    });
+    document.getElementById("mail-disconnect").addEventListener("click", async () => {
+      await fetch("/api/mail", { method: "DELETE" });
+      loadMailSettings();
+    });
+    return;
+  }
+  box.insertAdjacentHTML("beforeend", intro + `
+    <div class="setting"><label for="mail-address">Email address</label>
+      <input id="mail-address" type="email" autocomplete="email" placeholder="you@gmail.com">
+      <small id="mail-help">Works with Gmail, Yahoo, iCloud and AOL.</small></div>
+    <div class="setting hidden" id="mail-server-row"><label for="mail-server">Email server (IMAP)</label>
+      <input id="mail-server" type="text" placeholder="imap.example.com"></div>
+    <div class="setting"><label for="mail-password">App password</label>
+      <input id="mail-password" type="password" autocomplete="new-password">
+      <small>Not your normal password: a separate code you create in your email account's security
+        settings (it needs 2-step verification turned on). You can delete it there any time.
+        job-agent keeps it in your computer's password store.</small></div>
+    <label class="checkbox-label"><input type="checkbox" id="mail-trash" checked>
+      Move alert emails to Trash after their jobs are added</label>
+    <div class="mail-row"><button type="button" class="primary" id="mail-connect">Connect</button>
+      <span id="mail-status" class="action-output"></span></div>`);
+  box.querySelectorAll("input").forEach(i => i.addEventListener("keydown", e => {
+    if (e.key === "Enter") e.preventDefault();  // don't submit the settings form
+  }));
+  const address = document.getElementById("mail-address");
+  address.addEventListener("change", async () => {
+    const p = await (await fetch(`/api/mail/provider?address=${encodeURIComponent(address.value.trim())}`)).json();
+    const help = document.getElementById("mail-help");
+    document.getElementById("mail-server-row").classList.toggle("hidden", !!p.server || p.microsoft || !address.value.includes("@"));
+    if (p.microsoft) help.textContent = "Outlook.com and Hotmail don't allow this any more. Use Import alert email on the Jobs tab instead.";
+    else if (p.help_url) help.innerHTML = `<a href="${escapeHtml(p.help_url)}" target="_blank" rel="noopener noreferrer">Create an app password</a> for this account, then paste it below.`;
+    else help.textContent = "Enter your provider's IMAP server below; their help pages list it.";
+  });
+  document.getElementById("mail-connect").addEventListener("click", async e => {
+    const status = document.getElementById("mail-status");
+    e.target.disabled = true;
+    status.textContent = "Signing in…";
+    const res = await fetch("/api/mail", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        address: address.value, password: document.getElementById("mail-password").value,
+        server: document.getElementById("mail-server").value,
+        trash: document.getElementById("mail-trash").checked,
+      }),
+    });
+    const r = await res.json();
+    e.target.disabled = false;
+    if (!res.ok) { status.textContent = r.error; return; }
+    loadMailSettings();
   });
 }
 
