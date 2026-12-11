@@ -132,7 +132,7 @@ def _no_path_in_error():
         assert status == 400, status
         assert str(secret_path) not in text, f"path leaked: {text}"
         assert "someone" not in text, f"path leaked: {text}"
-        assert "config.json" in text, "message should still be actionable"
+        assert "Settings" in text, "message should still say what to do"
     finally:
         webapp.cli.load_config = real
 

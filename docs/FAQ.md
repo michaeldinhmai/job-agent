@@ -26,10 +26,16 @@ There's a free alternative, below.
 Any field. You type the job titles and keywords you care about, and it
 searches the companies and feeds you choose. It isn't tied to tech jobs.
 
+**What happens the first time I open it?**
+A short setup asks four questions: what job, where, which companies, and
+your name and email (optional). Then job-agent fetches your first listings.
+To go through it again later, open **Settings** and click **Use the quick
+setup instead**.
+
 **Why don't I see any listings?**
 job-agent only reads the job boards you add under **Settings > Sources**.
 Add a few companies with **Find a company's job board**, click **Save
-settings**, then **Ingest** in the top bar.
+settings**, then **Find new jobs** in the top bar.
 
 **Where do I add my resume?**
 **Settings > Profile > Resume file**: click **Choose File** and pick your
@@ -53,7 +59,7 @@ Click any listing to see exactly why it got its score. See
 
 **The ranking looks wrong. How do I fix it?**
 Open a listing and read its explanation, then adjust your titles or keyword
-weights in **Settings** and click **Rescore**. As you shortlist and ignore
+weights in **Settings** and click **Re-rank jobs**. As you shortlist and ignore
 listings, Settings also suggests keyword changes based on what you kept.
 
 **Does it search LinkedIn or Indeed?**
@@ -63,7 +69,7 @@ own job boards (Greenhouse, Lever, Ashby, Workday and others) plus a few
 public feeds, which is where most of those postings come from anyway.
 
 **How often does it look for new jobs?**
-Whenever you click **Ingest**. You can also turn on the daily schedule in
+Whenever you click **Find new jobs** (or **Run daily check now**). You can also turn on the daily check in
 the top bar (**Turn on**): it checks every morning at 8:00 while you're
 logged in and writes a short report of new matches. The schedule is
 Windows-only for now; on macOS or Linux, run `python -m jobagent digest`
