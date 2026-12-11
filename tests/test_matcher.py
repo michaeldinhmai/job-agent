@@ -1,4 +1,4 @@
-"""Matching edge cases. Run: python test_matcher.py
+"""Matching edge cases. Run: python tests/test_matcher.py
 
 Guards the word-boundary behaviour — plain substring matching rejected
 "International Solutions Engineer" because the exclude list contains "intern".
@@ -9,10 +9,8 @@ replayed against it as a second pass, so your live rules stay checked too.
 """
 
 import json
-import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+from support import ROOT, main  # noqa: E402 - also puts the repo on sys.path
 from jobagent import matcher  # noqa: E402
 
 # Deliberately minimal: exercises the matcher's LOGIC (word boundaries,
@@ -38,7 +36,7 @@ FIXTURE = {
     "min_score": 10,
 }
 
-REAL_CONFIG_PATH = Path(__file__).parent / "config.json"
+REAL_CONFIG_PATH = ROOT / "config.json"
 
 # (title, description, should_be_rejected)
 CASES = [
@@ -96,7 +94,7 @@ def run(config: dict, label: str, cases=None) -> int:
     return failures
 
 
-def main() -> int:
+def run_cases() -> int:
     failures = run(FIXTURE, "fixture config")
     failures += run(FIXTURE, "fixture config — soft title tier", SOFT_TIER_CASES)
 
@@ -116,9 +114,8 @@ def main() -> int:
     else:
         print("\n(no config.json — fixture pass only)")
 
-    print("\nall passed" if not failures else f"\n{failures} failed")
-    return 1 if failures else 0
+    return failures
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main(run_cases())

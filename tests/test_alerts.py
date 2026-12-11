@@ -1,27 +1,20 @@
 """Job-alert email import tests. Fixtures are made-up emails in
 tests/fixtures/alerts/, shaped like the real ones.
-Run: python test_alerts.py
+Run: python tests/test_alerts.py
 """
 
 import json
-import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+from support import FIXTURES as ALL_FIXTURES, check, main  # noqa: E402 - also puts the repo on sys.path
 from jobagent import alerts, cli, webapp  # noqa: E402
 from jobagent.db import Database  # noqa: E402
 
-FIXTURES = Path(__file__).resolve().parent / "tests" / "fixtures" / "alerts"
+FIXTURES = ALL_FIXTURES / "alerts"
 CONFIG = {"titles": {"include": ["analyst", "manager"], "exclude": []},
           "keywords": {"boost": {}, "block": []}, "companies": {"exclude": []},
           "locations": {"unknown_ok": True}, "min_score": 0}
-CHECKS = []
-
-
-def check(fn):
-    CHECKS.append(fn)
-    return fn
 
 
 def parsed(name):
@@ -155,19 +148,5 @@ def dashboard_import_endpoint(tmp):
     assert {j["source"] for j in jobs} == {"ziprecruiter-alert", "indeed-alert"}, jobs
 
 
-def main():
-    failures = 0
-    for fn in CHECKS:
-        try:
-            fn()
-        except Exception as exc:  # noqa: BLE001 - report, don't mask
-            failures += 1
-            print(f"FAIL {fn.__name__}\n       {type(exc).__name__}: {exc}")
-        else:
-            print(f"ok   {fn.__name__}")
-    print("\nall passed" if not failures else f"\n{failures} failed")
-    return 1 if failures else 0
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

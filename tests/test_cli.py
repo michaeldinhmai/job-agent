@@ -1,4 +1,4 @@
-"""CLI tests. Run: python test_cli.py
+"""CLI tests. Run: python tests/test_cli.py
 
 cli.py is the biggest module (668 lines) and the one a person actually drives.
 Everything here runs against a throwaway database and a fixture config — it
@@ -15,15 +15,13 @@ import contextlib
 import csv
 import io
 import json
-import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+from support import check, main  # noqa: E402 - also puts the repo on sys.path
 from jobagent import cli  # noqa: E402
 from jobagent.db import Database  # noqa: E402
 
-CHECKS = []
 
 FIXTURE_CONFIG = {
     "titles": {"include": ["sales engineer"], "exclude": []},
@@ -32,13 +30,6 @@ FIXTURE_CONFIG = {
     "locations": {"united_states_only": True, "unknown_ok": True},
     "min_score": 10,
 }
-
-
-def check(name):
-    def deco(fn):
-        CHECKS.append((name, fn))
-        return fn
-    return deco
 
 
 @contextlib.contextmanager
@@ -340,22 +331,5 @@ def _rescore():
         with cli.Database() as d:
             assert d.conn.execute("SELECT score FROM jobs").fetchone()[0] < 0
 
-def main() -> int:
-    failures = 0
-    for name, fn in CHECKS:
-        try:
-            fn()
-        except AssertionError as exc:
-            failures += 1
-            print(f"FAIL {name}\n       {exc}")
-        except Exception as exc:  # noqa: BLE001
-            failures += 1
-            print(f"ERROR {name}\n       {type(exc).__name__}: {exc}")
-        else:
-            print(f"ok   {name}")
-    print("\nall passed" if not failures else f"\n{failures} failed")
-    return 1 if failures else 0
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

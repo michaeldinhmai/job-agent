@@ -1,9 +1,7 @@
-"""US location classification. Run: python test_locations.py"""
+"""US location classification. Run: python tests/test_locations.py"""
 
-import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+from support import main  # noqa: E402 - also puts the repo on sys.path
 from jobagent import locations  # noqa: E402
 
 # (location string, expected) — all drawn from real listings in the DB
@@ -106,7 +104,7 @@ def _onsite_risk_checks() -> int:
     return failures
 
 
-def main() -> int:
+def run_cases() -> int:
     failures = 0
     for text, expected in CASES:
         got = locations.classify(text)
@@ -114,9 +112,8 @@ def main() -> int:
         failures += not ok
         print(f"{'ok  ' if ok else 'FAIL'} {got:<10} (want {expected:<10}) {text!r}")
 
-    print("\nall passed" if not failures else f"\n{failures} failed")
-    return 1 if failures else 0
+    return failures
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main(run_cases())

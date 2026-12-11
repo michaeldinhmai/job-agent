@@ -1,4 +1,4 @@
-"""Adapter normalization tests. Run: python test_sources.py
+"""Adapter normalization tests. Run: python tests/test_sources.py
 
 sources.py is the most fragile code here: eleven integrations, each parsing a
 third-party response shape nobody controls. Every quirk asserted below was
@@ -10,28 +10,18 @@ httpx MockTransport, so this suite is hermetic: no network, same result in CI.
 """
 
 import json
-import sys
-from pathlib import Path
 
 import httpx
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+from support import FIXTURES, check, main  # noqa: E402 - also puts the repo on sys.path
 from jobagent import salary as sal  # noqa: E402
 from jobagent import sources  # noqa: E402
 from jobagent import locations as geo  # noqa: E402
 
-FIX = Path(__file__).parent / "tests" / "fixtures"
+FIX = FIXTURES
 REQUIRED = {"source", "company", "title", "location", "url", "description", "posted_at"}
 
-CHECKS = []
 requested: list[str] = []
-
-
-def check(name):
-    def deco(fn):
-        CHECKS.append((name, fn))
-        return fn
-    return deco
 
 
 def load(name):
@@ -419,22 +409,5 @@ def _fetch_all():
     assert only == ["lever:globex"], only
     assert list(sources.fetch_all({"sources": {}})) == [], "no sources configured, nothing runs"
 
-def main() -> int:
-    failures = 0
-    for name, fn in CHECKS:
-        try:
-            fn()
-        except AssertionError as exc:
-            failures += 1
-            print(f"FAIL {name}\n       {exc}")
-        except Exception as exc:  # noqa: BLE001
-            failures += 1
-            print(f"ERROR {name}\n       {type(exc).__name__}: {exc}")
-        else:
-            print(f"ok   {name}")
-    print("\nall passed" if not failures else f"\n{failures} failed")
-    return 1 if failures else 0
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

@@ -1,11 +1,10 @@
 """Tests for the pipeline board, keyword suggestions and board finder.
-Run: python test_features.py
+Run: python tests/test_features.py
 
 Hermetic: a throwaway database in a temp dir and an httpx MockTransport, so
 no real jobs.db, config file or network is touched.
 """
 
-import sys
 import tempfile
 import threading
 from datetime import datetime, timedelta, timezone
@@ -13,16 +12,10 @@ from pathlib import Path
 
 import httpx
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+from support import check, main  # noqa: E402 - also puts the repo on sys.path
 from jobagent import matcher, sources, webapp  # noqa: E402
 from jobagent.db import Database  # noqa: E402
 
-CHECKS = []
-
-
-def check(fn):
-    CHECKS.append(fn)
-    return fn
 
 
 def temp_db(fn):
@@ -208,19 +201,5 @@ def start_script_installs_only_what_changed():
             start.VENV, start.run = real
 
 
-def main() -> int:
-    failures = 0
-    for fn in CHECKS:
-        try:
-            fn()
-        except Exception as exc:  # noqa: BLE001 - report, don't mask
-            failures += 1
-            print(f"FAIL {fn.__name__}\n       {type(exc).__name__}: {exc}")
-        else:
-            print(f"ok   {fn.__name__}")
-    print("\nall passed" if not failures else f"\n{failures} failed")
-    return 1 if failures else 0
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

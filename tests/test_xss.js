@@ -9,7 +9,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const src = fs.readFileSync(path.join(__dirname, "jobagent", "static", "app.js"), "utf8");
+const src = fs.readFileSync(path.join(__dirname, "..", "jobagent", "static", "app.js"), "utf8");
 
 function extract(name) {
   // Both helpers are top-level declarations closed by a brace in column 0.
