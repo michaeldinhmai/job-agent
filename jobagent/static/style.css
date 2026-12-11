@@ -49,6 +49,10 @@ header h1 { font-size: 1.1rem; margin: 0; font-weight: 600; }
 .summary { display: flex; gap: 1rem; flex-wrap: wrap; color: var(--text-dim); font-size: 0.85rem; }
 .summary b { color: var(--text); }
 
+/* FAQ link, top right of the header */
+.faq-link { margin-left: auto; font-size: 0.85rem; white-space: nowrap; color: var(--text-dim); text-decoration: none; border: 1px solid var(--border); border-radius: 999px; padding: 0.2rem 0.75rem; }
+.faq-link:hover, .faq-link:focus-visible { color: var(--text); border-color: var(--text-dim); }
+
 .actions-bar {
   display: flex;
   align-items: center;
