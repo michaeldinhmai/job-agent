@@ -67,8 +67,12 @@ python run_ui.py
 
 </details>
 
-The dashboard runs at <http://127.0.0.1:5151>. On the first run it opens on the
-**Settings** tab with a welcome banner:
+The dashboard runs at <http://127.0.0.1:5151>. On the first run a short
+setup asks four questions: the job titles you want, where (US-only, and
+optionally your city), which companies (type a name and job-agent finds its
+job board), and your name and email for pre-filling applications. Then it
+fetches your first listings. You can skip it and use the **Settings** tab,
+which has every option:
 
 1. **Search:** enter the job titles you want (one per line). Optionally add
    keyword weights, words that should reject a listing, and companies to hide.
