@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import subprocess
 import sys
 from datetime import date, datetime, timezone
@@ -23,7 +24,7 @@ from flask import Flask, Response, jsonify, request
 from . import cli, matcher
 from . import locations as geo
 from . import salary as sal
-from .db import ENGAGED, ROOT, STATUSES, Database
+from .db import BUNDLE, ENGAGED, ROOT, STATUSES, Database
 
 STALE_DAYS = 30
 # An application with no movement after this long is worth a nudge.
@@ -57,8 +58,13 @@ def is_stale(posted_at: str | None) -> bool:
 app = Flask(__name__, static_folder="static", template_folder="templates")
 
 PY = sys.executable
+# How to run a job-agent command in a child process: the installed app's own
+# exe takes the command directly; from source it's `python -m jobagent`.
+JOBAGENT = [PY] if getattr(sys, "frozen", False) else [PY, "-m", "jobagent"]
 
-_ALLOWED_ORIGINS = {"http://127.0.0.1:5151", "http://localhost:5151"}
+# JOB_AGENT_PORT moves the dashboard off 5151 if something else uses it.
+PORT = int(os.environ.get("JOB_AGENT_PORT") or 5151)
+_ALLOWED_ORIGINS = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
 
 
 @app.before_request
@@ -194,7 +200,7 @@ def _load_settings_file(which: str) -> tuple[dict, bool]:
     path = _settings_paths()[which]
     if path.exists():
         return json.loads(path.read_text(encoding="utf-8")), True
-    example = path.with_name(path.stem + ".example.json")
+    example = BUNDLE / (path.stem + ".example.json")
     data = _strip_examples(json.loads(example.read_text(encoding="utf-8")))
     if which == "profile":
         for p in _PROFILE_PLACEHOLDERS:
@@ -350,7 +356,7 @@ def _run_cli(*args: str, timeout: int = 120) -> dict:
     Never raises; failures come back as ok=False with returncode/stderr."""
     try:
         proc = subprocess.run(
-            [PY, "-m", "jobagent", *args],
+            [*JOBAGENT, *args],
             cwd=str(ROOT), capture_output=True, text=True, timeout=timeout,
         )
         return {"ok": proc.returncode == 0, "returncode": proc.returncode,
@@ -746,7 +752,7 @@ def api_job_apply(job_id: int):
         return jsonify({"error": f"no listing with id {job_id}"}), 404
     # Fire-and-forget: opens its own browser window for the human to review
     # and submit. Never blocks the web request — this can run for minutes.
-    subprocess.Popen([PY, "-m", "jobagent", "apply", str(job_id)], cwd=str(ROOT))
+    subprocess.Popen([*JOBAGENT, "apply", str(job_id)], cwd=str(ROOT))
     return jsonify({"id": job_id, "launched": True,
                     "message": "Pre-fill launched in a separate browser window — "
                                "review and submit there."})
@@ -908,7 +914,7 @@ def api_export_csv():
 
 
 def main() -> None:
-    app.run(host="127.0.0.1", port=5151, debug=False, threaded=True)
+    app.run(host="127.0.0.1", port=PORT, debug=False, threaded=True)
 
 
 if __name__ == "__main__":

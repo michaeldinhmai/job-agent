@@ -11,14 +11,32 @@ repository objects that group the operations for each table. Callers get one
 
 from __future__ import annotations
 
+import os
 import sqlite3
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import locations as geo
 from . import salary as sal
 
-ROOT = Path(__file__).resolve().parent.parent
+
+
+def _data_dir() -> Path:
+    """Where your settings, listings and resume live: the project folder when
+    run from source, or a per-user folder in the installed Windows app (whose
+    own files are read-only). JOB_AGENT_HOME overrides both."""
+    if os.environ.get("JOB_AGENT_HOME"):
+        return Path(os.environ["JOB_AGENT_HOME"])
+    if getattr(sys, "frozen", False):
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "job-agent"
+    return Path(__file__).resolve().parent.parent
+
+
+ROOT = _data_dir()
+# Where the *.example.json templates ship: inside the installed app's bundle,
+# or the project folder when run from source.
+BUNDLE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
 DB_PATH = ROOT / "jobs.db"
 
 STATUSES = ("new", "shortlist", "applied", "interviewing", "offer", "ignored", "rejected")
