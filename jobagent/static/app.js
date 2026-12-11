@@ -595,6 +595,36 @@ document.getElementById("contact-channel-filter").addEventListener("change", loa
 document.getElementById("contact-add-btn").addEventListener("click", showAddContactForm);
 
 // ---------- actions bar ----------
+// One line describing a /api/mail/check result.
+function mailSummary(r) {
+  if (r.emails === 0) return "No job-alert emails from the last 14 days.";
+  return `${r.added} new listing(s) added from ${r.imported} alert email(s)` +
+    (r.duplicates ? `, ${r.duplicates} you already had` : "") + "." +
+    (r.trashed ? ` ${r.trashed} email(s) moved to Trash.` : "") +
+    (r.unrecognised.length ? ` ${r.unrecognised.length} email(s) left in your inbox.` : "");
+}
+
+// Top-bar Check email: sweeps the connected mailbox, or takes the user to
+// Settings to connect one.
+async function checkEmail(btn) {
+  const mail = await (await fetch("/api/mail")).json();
+  if (!mail.connected) {
+    showTab("settings");
+    document.getElementById("mail-settings")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    showActionOutput("Connect your email below, then click Check email again.", "");
+    return;
+  }
+  btn.disabled = true;
+  showActionOutput("Checking your email…", "");
+  try {
+    const res = await fetch("/api/mail/check", { method: "POST" });
+    const r = await res.json();
+    showActionOutput(res.ok ? mailSummary(r) : r.error, res.ok ? "success" : "error");
+  } finally {
+    btn.disabled = false;
+  }
+  loadSummary(); loadJobs(); loadFilterOptions();
+}
 function showActionOutput(text, kind) {
   const el = document.getElementById("action-output");
   el.textContent = text;
@@ -624,6 +654,7 @@ async function loadScheduleStatus() {
 }
 
 document.getElementById("action-ingest").addEventListener("click", () => runAction("ingest", "/api/actions/ingest"));
+document.getElementById("action-check-email").addEventListener("click", e => checkEmail(e.currentTarget));
 document.getElementById("action-rescore").addEventListener("click", () => runAction("rescore", "/api/actions/rescore"));
 document.getElementById("action-digest").addEventListener("click", () => runAction("digest", "/api/actions/digest"));
 document.getElementById("action-schedule-on").addEventListener("click", async () => {
@@ -900,11 +931,8 @@ async function loadMailSettings() {
       const r = await res.json();
       e.target.disabled = false;
       if (!res.ok) { out.textContent = r.error; return; }
-      out.innerHTML = `${r.added} new listing(s) added from ${r.imported} alert email(s)` +
-        (r.duplicates ? `, ${r.duplicates} you already had` : "") + "." +
-        (r.trashed ? ` ${r.trashed} email(s) moved to Trash.` : "") +
-        (r.unrecognised.length ? `<br>Left in your inbox (no jobs recognised): ${r.unrecognised.map(escapeHtml).join("; ")}` : "") +
-        (r.emails === 0 ? " No job-alert emails from the last 14 days." : "");
+      out.innerHTML = escapeHtml(mailSummary(r)) +
+        (r.unrecognised.length ? `<br>Left in your inbox (no jobs recognised): ${r.unrecognised.map(escapeHtml).join("; ")}` : "");
       loadJobs(); loadSummary(); loadFilterOptions();
     });
     document.getElementById("mail-disconnect").addEventListener("click", async () => {
