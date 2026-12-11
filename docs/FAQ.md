@@ -74,6 +74,27 @@ It has probably moved to a different job board. Search for it again with
 **Find a company's job board** and replace the old entry. One broken source
 never stops the others.
 
+**I get job alerts by email. Can job-agent use them?**
+Yes. In **Settings > Job-alert emails**, enter your email address and an app
+password, then click **Check email now**. job-agent adds the jobs from
+LinkedIn, Indeed, Glassdoor and ZipRecruiter alerts, and moves those emails
+to Trash so they aren't added twice. It also checks every morning if the
+daily schedule is on. Prefer not to connect your email? Save an alert email
+and use **Import alert email** on the Jobs tab.
+
+**What's an app password, and is it safe?**
+It's a separate code your email provider creates for one app, so you never
+give job-agent your real password. You need 2-step verification turned on
+to create one ([Gmail](https://myaccount.google.com/apppasswords),
+[Yahoo](https://login.yahoo.com/account/security/app-passwords)). job-agent
+keeps it in your computer's password store and only reads job-alert emails.
+You can delete the app password in your email account at any time, and
+**Disconnect** in Settings removes it from your computer.
+
+**Does it work with Outlook or Hotmail?**
+Not by connecting: Microsoft no longer lets apps sign in with a password.
+Use **Import alert email** on the Jobs tab instead.
+
 ## Applying
 
 **Does it apply to jobs for me?**
@@ -126,12 +147,15 @@ git.
 
 **Does anything leave my computer?**
 Only requests to the job boards you added, the application forms you
-choose to fill, and, if you use it, the AI provider. The dashboard only
+choose to fill, and, if you use them, your email provider (to read job
+alerts) and the AI provider. The dashboard only
 accepts connections from your own computer.
 
 **Does it store my passwords?**
-No. For sites that need a sign-in (Workday, iCIMS) you sign in yourself in
-a browser window, and only the session cookie is kept.
+Never your real passwords. For sites that need a sign-in (Workday, iCIMS)
+you sign in yourself in a browser window, and only the session cookie is
+kept. If you connect your email or add an AI key, that app password or key
+is kept in your computer's password store, not in a file.
 
 **How do I back up my job search?**
 Copy `jobs.db`, `config.json`, `profile.json` and the `resume/` folder

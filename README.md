@@ -117,6 +117,14 @@ If you get job alerts by email from LinkedIn, Indeed, Glassdoor or
 ZipRecruiter, job-agent can turn them into listings. It never signs in to
 those sites; it reads only the emails you already receive.
 
+- **Connect your email (easiest):** in **Settings > Job-alert emails**, enter
+  your email address and an *app password*, a separate code you create in
+  your email account's security settings (Gmail, Yahoo, iCloud and AOL
+  support them; Outlook.com and Hotmail no longer do). Then click **Check
+  email now**, or leave it to the daily schedule. Jobs are added and the
+  alert emails they came from move to Trash, unless you untick that option.
+  The app password is kept in your computer's password store, and you can
+  delete it in your email account at any time.
 - **With Claude Code:** open the job-agent folder in Claude Code and say
   *"sweep my job alerts"*. The project's **job-alert-sweep** skill
   (`.claude/skills/job-alert-sweep/`) uses your email connector (Gmail,
@@ -291,7 +299,9 @@ These are deliberate choices, not missing features:
 - **No auto-submit.** Applications go out under your real name, so you read
   and submit every one. The submit click, CAPTCHAs and attestation questions
   always stay manual.
-- **No stored passwords.** Only browser session cookies, git-ignored.
+- **No stored passwords.** Only browser session cookies, git-ignored. The
+  optional email app password and AI key go in your computer's password
+  store, never in a file.
 - **No invented resume content.** Tailoring only rearranges what you wrote
   and approved.
 - **No LinkedIn automation.** It breaks LinkedIn's terms and risks your

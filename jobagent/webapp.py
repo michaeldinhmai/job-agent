@@ -699,6 +699,58 @@ def api_llm_delete():
     return jsonify(llm.public_settings())
 
 
+# ---------- job-alert emails from the user's mailbox ----------
+
+@app.get("/api/mail")
+def api_mail_get():
+    from . import mailbox
+    return jsonify(mailbox.public())
+
+
+@app.put("/api/mail")
+def api_mail_put():
+    """Connect a mailbox: signs in once to check the details, then saves them."""
+    from . import mailbox
+    try:
+        settings = mailbox.validate(request.get_json(silent=True) or {})
+        mailbox.test(settings)
+        mailbox.save(settings, _write_json_atomic)
+    except mailbox.MailError as e:
+        return jsonify({"error": mailbox.message(e.code), "code": e.code}), 400
+    return jsonify(mailbox.public())
+
+
+@app.delete("/api/mail")
+def api_mail_delete():
+    from . import mailbox
+    mailbox.forget()
+    return jsonify(mailbox.public())
+
+
+@app.get("/api/mail/provider")
+def api_mail_provider():
+    """IMAP server and app-password page for an address, so the form can help."""
+    from . import mailbox
+    address = (request.args.get("address") or "")[:254]
+    server, help_url = mailbox.provider(address)
+    microsoft = address.rsplit("@", 1)[-1].lower() in mailbox.MICROSOFT
+    return jsonify({"server": server, "help_url": help_url, "microsoft": microsoft})
+
+
+@app.post("/api/mail/check")
+def api_mail_check():
+    from . import mailbox
+    config, err = _safe_load_config()
+    if err:
+        return err
+    try:
+        with Database() as d:
+            result = mailbox.check(d, config)
+    except mailbox.MailError as e:
+        return jsonify({"error": mailbox.message(e.code), "code": e.code}), 400
+    return jsonify(result)
+
+
 def _job_for_ai(job_id: int):
     with Database() as d:
         row = d.jobs.get(job_id)
