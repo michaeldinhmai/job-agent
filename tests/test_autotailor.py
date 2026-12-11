@@ -1,4 +1,4 @@
-"""Resume tailoring and gap-analysis tests. Run: python test_autotailor.py
+"""Resume tailoring and gap-analysis tests. Run: python tests/test_autotailor.py
 
 The guarantee under test: a tailored resume contains only words from the base
 resume or a summary sentence approved in variants.json. Reordering is allowed;
@@ -9,23 +9,16 @@ Builds a small .docx in a temp dir; never touches resume/ or variants.json.
 
 import json
 import os
-import sys
 import tempfile
 import time
 from pathlib import Path
 
 from docx import Document
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+from support import check, main  # noqa: E402 - also puts the repo on sys.path
 from jobagent import autotailor, resume  # noqa: E402
 from jobagent.db import Database  # noqa: E402
 
-CHECKS = []
-
-
-def check(fn):
-    CHECKS.append(fn)
-    return fn
 
 
 LABELS = ["Cloud & Data", "Security", "Leadership"]
@@ -232,19 +225,5 @@ def read_docx_includes_table_text():
         assert resume.read_docx(path) == "Summary line\nSkill in a table"
 
 
-def main() -> int:
-    failures = 0
-    for fn in CHECKS:
-        try:
-            fn()
-        except Exception as exc:  # noqa: BLE001 - report, don't mask
-            failures += 1
-            print(f"FAIL {fn.__name__}\n       {type(exc).__name__}: {exc}")
-        else:
-            print(f"ok   {fn.__name__}")
-    print("\nall passed" if not failures else f"\n{failures} failed")
-    return 1 if failures else 0
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()
