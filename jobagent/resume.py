@@ -136,3 +136,74 @@ def analyze(resume_text: str, jd_text: str, top: int = 30,
         "coverage": len(matched) / max(len(ranked), 1),
         "jd_terms": len(ranked),
     }
+
+
+# ---------- a tailored copy with lines you approved ----------
+
+class RewriteError(ValueError):
+    """A change that can't go on the resume; the message says why, for the user."""
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"\s+", " ", s or "").strip().lower()
+
+
+def _numbers(s: str) -> set[str]:
+    return set(re.findall(r"\d[\d,.]*%?", s or ""))
+
+
+def _paragraphs(doc):
+    yield from doc.paragraphs
+    for table in doc.tables:
+        for row in table.rows:
+            for cell in row.cells:
+                yield from cell.paragraphs
+
+
+def _set_text(paragraph, text: str) -> None:
+    """Replace a paragraph's text, keeping its style and its first run's
+    formatting (inline formatting inside the line is not kept)."""
+    runs = paragraph.runs
+    if not runs:
+        paragraph.add_run(text)
+        return
+    runs[0].text = text
+    for r in runs[1:]:
+        r._element.getparent().remove(r._element)
+
+
+def apply_rewrites(base: str | Path, out: str | Path, changes: list[dict]) -> int:
+    """Copy the base resume to `out` with each change applied. A change is
+    {"original": a line on the resume, "replacement": its new wording}.
+    Only lines that are on the resume can change, and a replacement can't add
+    a number the resume doesn't have. Raises RewriteError. Returns the count."""
+    from docx import Document
+
+    doc = Document(str(base))
+    paragraphs = list(_paragraphs(doc))
+    resume_numbers = _numbers("\n".join(p.text for p in paragraphs))
+    for c in changes:
+        original = " ".join(str(c.get("original", "")).split())
+        replacement = " ".join(str(c.get("replacement", "")).split())
+        if not original or not replacement:
+            raise RewriteError("Each change needs the original line and its new wording.")
+        if len(replacement) > 1000:
+            raise RewriteError("A new line can be at most 1000 characters.")
+        new_numbers = sorted(_numbers(replacement) - resume_numbers)
+        if new_numbers:
+            raise RewriteError(f"{', '.join(new_numbers)} isn't on your resume. Remove it, "
+                               "or add it to your resume first if it's true.")
+        target = _norm(original)
+        for p in paragraphs:
+            text = p.text
+            if _norm(text) == target:
+                _set_text(p, replacement)
+                break
+            squeezed = " ".join(text.split())
+            if len(target) >= 8 and original in squeezed:  # a sentence within a longer line
+                _set_text(p, squeezed.replace(original, replacement, 1))
+                break
+        else:
+            raise RewriteError(f"Couldn't find this line on your resume: \"{original[:80]}\"")
+    doc.save(str(out))
+    return len(changes)
