@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 import os
 import subprocess
 import sys
@@ -904,6 +905,58 @@ def api_job_reread(job_id: int):
                     "description": job["description"] or "",
                     "similar": reread.compare(job, [row_to_dict(r) for r in previous])
                     if job["description"] else []})
+
+
+@app.post("/api/jobs/<int:job_id>/tailored-resume")
+def api_job_tailored_resume_save(job_id: int):
+    """Save a copy of your resume with the rewrites you approved for this
+    listing. Apply attaches it. {"changes": [{"original", "replacement"}]}"""
+    from . import autotailor
+    from . import resume as rz
+
+    changes = (request.get_json(silent=True) or {}).get("changes")
+    if not isinstance(changes, list) or not changes or len(changes) > 30 \
+            or not all(isinstance(c, dict) for c in changes):
+        return jsonify({"error": "Tick at least one suggested change to use."}), 400
+    if not PROFILE_PATH.exists():
+        return jsonify({"error": "Upload your resume in Settings first."}), 400
+    base = json.loads(PROFILE_PATH.read_text(encoding="utf-8")).get("resume_path", "")
+    if not base or not Path(base).is_file():
+        return jsonify({"error": "Upload your resume in Settings first."}), 400
+    with Database() as d:
+        row = d.jobs.get(job_id)
+        if not row:
+            return jsonify({"error": f"no listing with id {job_id}"}), 404
+        company = re.sub(r"[^\w-]+", "_", (row["company"] or "unknown")).strip("_")[:60]
+        autotailor.TAILORED_DIR.mkdir(parents=True, exist_ok=True)
+        out = autotailor.TAILORED_DIR / f"{job_id}_{company}.docx"
+        tmp = out.with_suffix(".tmp.docx")
+        try:
+            n = rz.apply_rewrites(base, tmp, changes)
+        except rz.RewriteError as e:
+            tmp.unlink(missing_ok=True)
+            return jsonify({"error": str(e)}), 400
+        tmp.replace(out)
+        d.jobs.set_resume_path(job_id, str(out))
+        d.jobs.add_note(job_id, f"Saved a tailored resume with {n} approved change(s).")
+        d.commit()
+    return jsonify({"changes": n, "filename": out.name,
+                    "download": f"/api/jobs/{job_id}/tailored-resume"})
+
+
+@app.get("/api/jobs/<int:job_id>/tailored-resume")
+def api_job_tailored_resume_get(job_id: int):
+    """Download the tailored resume saved for this listing."""
+    from flask import send_file
+
+    from . import autotailor
+    with Database() as d:
+        row = d.jobs.get(job_id)
+    path = Path(row["resume_path"]) if row and row["resume_path"] else None
+    # Only files job-agent wrote into its own tailored folder are served.
+    if not path or not path.is_file() or path.parent.resolve() != autotailor.TAILORED_DIR.resolve():
+        return jsonify({"error": "No tailored resume saved for this listing."}), 404
+    return send_file(path, as_attachment=True, download_name=path.name)
 
 
 @app.post("/api/jobs/<int:job_id>/apply")

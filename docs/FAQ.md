@@ -123,7 +123,7 @@ written into your resume.
 ## AI features
 
 **Do I need AI to use job-agent?**
-No. Everything works without it. The **AI summary & resume match** button
+No. Everything works without it. The **AI match & tailor resume** button
 is optional and nothing is set up until you click it.
 
 **I pay for Claude or ChatGPT. Can I use that?**
@@ -135,7 +135,16 @@ in-dashboard answer needs a separate pay-per-use developer key.
 In your computer's own credential store (Windows Credential Manager, macOS
 Keychain or the Linux keyring), never in a file. The dashboard only ever
 shows its last four characters. To remove it, open any listing, click
-**AI summary & resume match**, then **Forget API key**.
+**AI match & tailor resume**, then **Forget API key**.
+
+**Can it tailor my resume for a job?**
+Yes. Open the listing, click **AI match & tailor resume**, tick the suggested
+rewordings you want (you can edit them), and click **Save tailored resume**.
+You get a copy of your resume with only those lines changed; it's used when
+you apply to that job and can be downloaded from the listing. Your original
+resume never changes, and a change can't add a number that isn't on your
+resume. Tailored copies are deleted after 30 days, except for jobs you
+applied to.
 
 **What else can AI do once a key is saved?**
 - **Describe your search in a sentence.** The first-run setup (and **Use the

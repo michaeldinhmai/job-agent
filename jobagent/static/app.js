@@ -57,7 +57,7 @@ async function loadSummary() {
   const r = await fetch("/api/status");
   const s = await r.json();
   const el = document.getElementById("summary");
-  const parts = STATUSES.map(st => `<span><b>${s.counts[st] ?? 0}</b> ${st}</span>`);
+  const parts = STATUSES.map(st => `<span class="${s.counts[st] ? "" : "zero"}"><b>${s.counts[st] ?? 0}</b> ${st}</span>`);
   parts.push(`<span><b>${s.total}</b> total</span>`);
   parts.push(`<span><b>${s.contacts}</b> contacts</span>`);
   el.innerHTML = parts.join("");
@@ -114,7 +114,7 @@ async function loadJobs() {
     const where = cityState || j.remote_label || "—";
     return `
     <tr data-id="${j.id}">
-      <td title="raw score: ${j.score}">${j.score_pct}/100</td>
+      <td title="raw score: ${j.score}"><span class="score-pill ${j.score_pct >= 70 ? "high" : j.score_pct >= 40 ? "mid" : "low"}">${j.score_pct}</span></td>
       <td class="truncate" title="${escapeHtml(j.title)}">${escapeHtml(j.title)}</td>
       <td>${escapeHtml(j.company)}</td>
       <td class="truncate" title="${escapeHtml(j.location)}">${escapeHtml(where)}</td>
@@ -129,7 +129,7 @@ async function loadJobs() {
       <td><a href="${safeHref(j.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">open ↗</a></td>
     </tr>
   `;
-  }).join("") || `<tr><td colspan="9">No matches for this filter.</td></tr>`;
+  }).join("") || `<tr><td colspan="9" class="empty">No jobs match these filters. Clear them, or click <b>Find new jobs</b>.</td></tr>`;
 
   tbody.querySelectorAll("tr[data-id]").forEach(tr => {
     tr.addEventListener("click", e => {
@@ -156,19 +156,21 @@ async function showJobDetail(id) {
   openModal(`
     <button class="close-x">&times;</button>
     <h2>${escapeHtml(j.title)}</h2>
-    <div class="field"><label>Company</label><div>${escapeHtml(j.company)}</div></div>
-    <div class="field"><label>Department</label><div>${escapeHtml(j.department) || "—"}</div></div>
-    <div class="field"><label>Location (as listed)</label><div>${escapeHtml(j.location)}</div></div>
-    <div class="field"><label>Location (city / state / country)</label>
-      <div>${escapeHtml(j.city) || "—"} / ${escapeHtml(j.state) || "—"} / ${escapeHtml(j.country) || "—"}</div>
-    </div>
-    <div class="field"><label>Match % / status / source</label>
-      <div>${j.score_pct}/100 (raw ${j.score}) · <span class="badge ${j.status}">${j.status}</span> · ${escapeHtml(j.source)}${j.stale ? " · <span class=\"badge stale\">stale (30+ days)</span>" : ""}</div>
-    </div>
+    <div class="job-sub">${escapeHtml(j.company) || "Unknown company"}${j.location ? ` · ${escapeHtml(j.location)}` : ""}
+      <span class="badge ${j.status}">${j.status}</span>${j.stale ? ' <span class="badge stale">stale (30+ days)</span>' : ""}</div>
+    <dl class="facts">
+      <div><dt>Match</dt><dd><span class="score-pill ${j.score_pct >= 70 ? "high" : j.score_pct >= 40 ? "mid" : "low"}">${j.score_pct}</span>
+        <small>/100 (raw ${j.score})</small></dd></div>
+      <div><dt>Salary</dt><dd>${escapeHtml(j.salary_label) || "Not listed"}</dd></div>
+      <div><dt>Where</dt><dd>${[j.city, j.state, j.country].filter(Boolean).map(escapeHtml).join(", ") || escapeHtml(j.remote_label || j.location) || "—"}</dd></div>
+      <div><dt>Source</dt><dd>${escapeHtml(j.source)}${j.department ? ` · ${escapeHtml(j.department)}` : ""}</dd></div>
+      <div><dt>Resume for this job</dt><dd>${j.resume_path
+        ? `${escapeHtml(j.resume_path.split(/[\\/]/).pop())}${/tailored/.test(j.resume_path) ? ` · <a href="/api/jobs/${j.id}/tailored-resume">Download</a>` : ""}`
+        : "Your main resume"}</dd></div>
+    </dl>
     ${(j.onsite_risk && j.onsite_risk.length) ? `<div class="field"><label>Location risk</label>
       <div class="reasons">The job description mentions ${escapeHtml(j.onsite_risk.join(", "))} —
       the location field says remote, so check before applying.</div></div>` : ""}
-    <div class="field"><label>Salary (parsed from JD)</label><div>${escapeHtml(j.salary_label) || "not disclosed / not found"}</div></div>
     <div class="field"><label>Why it matched</label><div class="reasons">${escapeHtml(j.reasons)}</div></div>
     <div class="field"><label>Hiring manager</label>
       <input id="edit-hm" value="${escapeHtml(j.hiring_manager)}" placeholder="Name, once you find one">
@@ -184,18 +186,20 @@ async function showJobDetail(id) {
         <button type="button" id="add-note">Add note</button></div>
       <ul id="timeline" class="timeline"></ul>
     </div>
-    <div class="field"><label>Resume used</label><div>${escapeHtml(j.resume_path) || "(none tailored yet)"}</div></div>
     <div class="field"><label>Description</label><pre class="desc">${escapeHtml(j.description)}</pre></div>
     <div id="job-tool-result" class="field"></div>
-    <div class="actions">
-      <a href="${safeHref(j.url)}" target="_blank" rel="noopener"><button>Open listing ↗</button></a>
-      <button id="run-ai" class="primary">AI summary &amp; resume match</button>
-      <button id="run-tailor">Tailor gap-report</button>
+    <div class="tool-row">
+      <a href="${safeHref(j.url)}" target="_blank" rel="noopener"><button type="button">Open listing ↗</button></a>
+      <button id="run-ai" title="Summary, what's missing, and suggested rewordings you can save as a tailored resume">AI match &amp; tailor resume</button>
+      <button id="run-tailor">Keyword gap report</button>
       <button id="run-findhm">Find hiring manager</button>
       <button id="run-apply">Pre-fill application</button>
-      <button class="primary" id="save-job-hm">Save</button>
+    </div>
+    <div class="actions">
       <button class="danger" id="delete-job">Delete</button>
+      <span class="spacer"></span>
       <button class="close-x">Close</button>
+      <button class="primary" id="save-job-hm">Save</button>
     </div>
   `);
 
@@ -365,18 +369,18 @@ function showImportEmailForm() {
   });
 }
 
-// ---------- AI summary & resume match ----------
+// ---------- AI match & tailor resume ----------
 // With a saved API key the provider is called and the answer shown here.
 // Without one, the user can save a key or copy a prompt into their own
 // Claude/ChatGPT chat. Results are suggestions only; nothing is written to
 // the resume.
 async function runAiMatch(id, box) {
-  box.innerHTML = `<label>AI summary &amp; resume match</label><div>Reading the job and your resume…</div>`;
+  box.innerHTML = `<label>AI match &amp; tailor resume</label><div>Reading the job and your resume…</div>`;
   const res = await fetch(`/api/jobs/${id}/ai-match`, { method: "POST" });
   const data = await res.json();
   if (data.needs_key) return showAiSetup(id, box);
   if (!res.ok) {
-    box.innerHTML = `<label>AI summary &amp; resume match</label>
+    box.innerHTML = `<label>AI match &amp; tailor resume</label>
       <div class="reasons field-error">${escapeHtml(data.error)}</div>
       <div class="ai-footer"><button type="button" class="ai-change-key">Change API key</button>
       <button type="button" class="ai-copy-prompt">Copy prompt instead</button></div>`;
@@ -384,26 +388,60 @@ async function runAiMatch(id, box) {
     return;
   }
   const list = items => items.length ? `<ul>${items.map(i => `<li>${escapeHtml(i)}</li>`).join("")}</ul>` : "<div>—</div>";
-  const rewrites = data.rewrites.map(r => `
+  // Each rewrite can be ticked, edited, and saved into a tailored copy of the resume.
+  const rewrites = data.rewrites.map((r, i) => `
     <div class="ai-rewrite">
       <div class="ai-original"><small>Your resume</small>${escapeHtml(r.original)}</div>
-      <div class="ai-suggested"><small>Suggested</small>${escapeHtml(r.suggested)}</div>
+      <div class="ai-suggested"><small>Suggested (you can edit it)</small>
+        <textarea class="ai-edit" data-i="${i}" rows="2">${escapeHtml(r.suggested)}</textarea></div>
       <small>${escapeHtml(r.why)}</small>
-      ${r.new_numbers.length ? `<div class="ai-warn">Check: ${escapeHtml(r.new_numbers.join(", "))} isn't on your resume. Only keep it if it's true.</div>` : ""}
+      ${r.new_numbers.length ? `<div class="ai-warn">${escapeHtml(r.new_numbers.join(", "))} isn't on your resume, so this can't be saved as is. Remove it, or add it to your resume first if it's true.</div>` : ""}
+      <label class="ai-use"><input type="checkbox" data-i="${i}"> Use this change</label>
     </div>`).join("") || "<div>No rewrites suggested.</div>";
-  box.innerHTML = `<label>AI summary &amp; resume match <small>(${escapeHtml(data.provider)} · ${escapeHtml(data.model)})</small></label>
+  const tailorBar = data.rewrites.length ? `
+    <div class="ai-tailor"><button type="button" class="primary ai-save-tailored" disabled>Save tailored resume</button>
+      <small class="ai-tailor-status">Tick the changes you want. Your original resume isn't changed; a tailored copy is saved for this job and used when you apply.</small></div>` : "";
+  box.innerHTML = `<label>AI match &amp; tailor resume <small>(${escapeHtml(data.provider)} · ${escapeHtml(data.model)})</small></label>
     <div class="ai-result">
       <p>${escapeHtml(data.summary)}</p>
       <div class="ai-cols"><div><b>Must-haves</b>${list(data.must_haves)}</div>
         <div><b>Nice-to-haves</b>${list(data.nice_to_haves)}</div></div>
-      <b>Suggested rewrites</b>${rewrites}
+      <b>Suggested rewrites</b>${rewrites}${tailorBar}
       ${data.dropped_rewrites ? `<small>${data.dropped_rewrites} suggestion(s) hidden because they didn't start from a real line on your resume.</small>` : ""}
       <b>Gaps to prepare for</b>${list(data.gaps)}
-      <div class="ai-note">Suggestions only: nothing on your resume has changed. Use wording only where it's true.</div>
+      <div class="ai-note">Your original resume never changes. Use wording only where it's true.</div>
     </div>
     <div class="ai-footer"><button type="button" class="ai-change-key">Change API key</button>
       <button type="button" class="ai-forget-key">Forget API key</button></div>`;
   wireAiFooter(id, box);
+  wireTailor(id, box, data.rewrites);
+}
+
+function wireTailor(id, box, rewrites) {
+  const save = box.querySelector(".ai-save-tailored");
+  if (!save) return;
+  const status = box.querySelector(".ai-tailor-status");
+  const ticked = () => [...box.querySelectorAll(".ai-use input:checked")].map(c => +c.dataset.i);
+  box.querySelectorAll(".ai-use input").forEach(c => c.addEventListener("change", () => {
+    save.disabled = !ticked().length;
+  }));
+  save.addEventListener("click", async () => {
+    const changes = ticked().map(i => ({
+      original: rewrites[i].original,
+      replacement: box.querySelector(`.ai-edit[data-i="${i}"]`).value,
+    }));
+    save.disabled = true;
+    status.className = "ai-tailor-status"; status.textContent = "Saving…";
+    const res = await fetch(`/api/jobs/${id}/tailored-resume`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ changes }),
+    });
+    const r = await res.json();
+    save.disabled = false;
+    if (!res.ok) { status.className = "ai-tailor-status field-error"; status.textContent = r.error; return; }
+    status.innerHTML = `Saved with ${r.changes} change${r.changes === 1 ? "" : "s"}. ` +
+      `<a href="${safeHref(r.download)}">Download ${escapeHtml(r.filename)}</a>. Apply will attach this copy.`;
+    loadTimeline(id);
+  });
 }
 
 function wireAiFooter(id, box) {
@@ -412,7 +450,7 @@ function wireAiFooter(id, box) {
   box.querySelector(".ai-forget-key")?.addEventListener("click", async () => {
     if (!confirm("Remove the saved API key from this computer?")) return;
     await fetch("/api/llm", { method: "DELETE" });
-    box.innerHTML = `<label>AI summary &amp; resume match</label><div>API key removed.</div>`;
+    box.innerHTML = `<label>AI match &amp; tailor resume</label><div>API key removed.</div>`;
   });
 }
 
@@ -420,7 +458,7 @@ async function showAiSetup(id, box) {
   const s = await (await fetch("/api/llm")).json();
   const opts = Object.entries(s.providers).map(([k, p]) =>
     `<option value="${k}" ${k === (s.provider || "anthropic") ? "selected" : ""}>${escapeHtml(p.label)}</option>`).join("");
-  box.innerHTML = `<label>AI summary &amp; resume match</label>
+  box.innerHTML = `<label>AI match &amp; tailor resume</label>
     <div class="ai-setup">
       <div class="ai-option">
         <b>Have an API key?</b>
@@ -471,7 +509,7 @@ async function copyAiPrompt(id, box) {
   if (!res.ok) { box.insertAdjacentHTML("beforeend", `<div class="field-error">${escapeHtml(data.error)}</div>`); return; }
   let copied = false;
   try { await navigator.clipboard.writeText(data.prompt); copied = true; } catch (e) { /* show it to copy by hand */ }
-  box.innerHTML = `<label>AI summary &amp; resume match</label>
+  box.innerHTML = `<label>AI match &amp; tailor resume</label>
     <div class="ai-setup"><div class="ai-option">
       <b>${copied ? "Prompt copied." : "Copy this prompt."}</b>
       <small>Paste it into a new chat at <a href="https://claude.ai/new" target="_blank" rel="noopener">claude.ai</a>
@@ -748,6 +786,9 @@ async function loadScheduleStatus() {
   const el = document.getElementById("schedule-status");
   let r;
   try { r = (await (await fetch("/api/actions/schedule")).json()).result; } catch { r = null; }
+  const on = document.getElementById("action-schedule-on"), off = document.getElementById("action-schedule-off");
+  on.classList.toggle("hidden", !r || r.enabled);
+  off.classList.toggle("hidden", !r || !r.enabled);
   if (!r) { el.textContent = "Daily check: unavailable on this computer"; return; }
   el.textContent = r.enabled
     ? "Daily check: on" + (r.next_run ? `, next ${friendlyTime(r.next_run)}` : "")
