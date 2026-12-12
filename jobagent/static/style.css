@@ -647,3 +647,10 @@ td a { white-space: nowrap; }
 .cf-item:has(input:checked) { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); }
 .cf-item input, .modal .field .cf-item input { width: auto; height: auto; margin-top: 0.2rem; flex: none; }
 .cf-item small { display: block; color: var(--text-dim); }
+
+/* ---------- use from Claude (MCP) ---------- */
+.mcp-code { display: flex; gap: 0.5rem; align-items: flex-start; }
+.mcp-code code, .mcp-code pre { flex: 1; min-width: 0; margin: 0; padding: 0.5rem 0.7rem; background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 0.8rem; overflow-x: auto; white-space: pre; }
+details.setting summary { cursor: pointer; font-weight: 500; }
+#mcp-settings, .settings-form fieldset:has(#mcp-settings) { min-width: 0; }

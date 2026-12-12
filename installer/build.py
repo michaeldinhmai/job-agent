@@ -26,7 +26,8 @@ def main() -> int:
            "--collect-submodules", "jobagent",
            "--collect-data", "docx",           # python-docx's blank document template
            "--collect-all", "playwright",      # its driver, used to pre-fill applications
-           "--collect-submodules", "keyring.backends"]
+           "--collect-submodules", "keyring.backends",
+           "--collect-submodules", "mcp"]           # `job-agent.exe mcp`, the MCP server
     for src, dest in data:
         cmd += ["--add-data", f"{src}{SEP}{dest}"]
     cmd.append(str(ROOT / "installer" / "job_agent_app.py"))
