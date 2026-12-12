@@ -22,13 +22,14 @@ from pathlib import Path
 
 from flask import Flask, Response, jsonify, request
 
-from . import cli, matcher
+from . import cli, facts, matcher
 from . import locations as geo
 from . import salary as sal
 from .db import BUNDLE, ENGAGED, ROOT, STATUSES, Database
 
 STALE_DAYS = 30
-# An application with no movement after this long is worth a nudge.
+# An application with no movement after this long is worth a nudge; config.json
+# "follow_up_days" overrides it, and 0 turns the reminders off.
 FOLLOW_UP_DAYS = 14
 PIPELINE_COLUMNS = (*ENGAGED, "rejected")
 
@@ -156,6 +157,8 @@ SETTINGS_FIELDS = [
     ("profile", "questions.willing_to_relocate", _YES_NO, "Willing to relocate?", "",
      "Application answers"),
     ("profile", "questions.remote_ok", "bool", "Open to remote work", "", "Application answers"),
+    ("config", "follow_up_days", "int", "Follow-up reminder (days)",
+     "Remind me when an application has had no news for this many days. 0 turns reminders off.", "Reminders"),
 ]
 _FIELD_TYPES = {(f, p): t for f, p, t, *_ in SETTINGS_FIELDS}
 # Identity fields in profile.example.json hold placeholders ("Your", "you@example.com");
@@ -221,7 +224,7 @@ def _validate_field(kind, value):
             raise ValueError("Write each line as keyword: number, for example python: 10.")
         return {k.strip(): v for k, v in value.items() if k.strip()}
     if kind == "int":
-        if type(value) is not int:
+        if type(value) is not int or not 0 <= value <= 10000:
             raise ValueError("Enter a whole number, for example 40.")
         return value
     if kind == "bool":
@@ -449,24 +452,57 @@ def api_jobs_list():
     return jsonify([job_to_dict(r) for r in rows])
 
 
+def _follow_up_days() -> int:
+    config, _ = _safe_load_config()
+    days = (config or {}).get("follow_up_days", FOLLOW_UP_DAYS)
+    return days if type(days) is int and days >= 0 else FOLLOW_UP_DAYS
+
+
+@app.get("/api/reminders")
+def api_reminders():
+    """What needs the user's attention: status moves suggested by employer
+    replies, and applications that have gone quiet."""
+    days = _follow_up_days()
+    with Database() as d:
+        updates = [{k: r[k] for k in ("id", "job_id", "status", "evidence", "subject", "sender",
+                                      "title", "company", "current_status")}
+                   for r in d.jobs.pending_suggestions()]
+        follow_ups = d.jobs.follow_ups(days)
+    return jsonify({"updates": updates, "follow_ups": follow_ups, "follow_up_days": days})
+
+
+@app.post("/api/suggestions/<int:suggestion_id>")
+def api_resolve_suggestion(suggestion_id: int):
+    """{"accept": true} moves the job to the suggested status; false dismisses it."""
+    accept = (request.get_json(silent=True) or {}).get("accept")
+    if not isinstance(accept, bool):
+        return jsonify({"error": "send accept: true or false"}), 400
+    with Database() as d:
+        row = d.jobs.resolve_suggestion(suggestion_id, accept)
+        d.commit()
+    if not row:
+        return jsonify({"error": "That update was already handled."}), 404
+    return jsonify({"job_id": row["job_id"], "status": row["status"] if accept else None})
+
+
 @app.get("/api/pipeline")
 def api_pipeline():
     """Everything you've engaged with, for the kanban board. `follow_up` flags
-    applications still sitting in `applied` FOLLOW_UP_DAYS after you applied.
-    ponytail: keyed off applied_at only; a per-status changed_at column would
-    let interviewing/offer cards nag too."""
+    applied or interviewing jobs with no activity for the follow-up period."""
+    days = _follow_up_days()
     with Database() as d:
         rows = d.jobs.by_statuses(PIPELINE_COLUMNS)
+        quiet = {j["id"] for j in d.jobs.follow_ups(days)}
     jobs = []
     for r in rows:
         j = job_to_dict(r)
         j.pop("description", None)  # the board never shows it; keep the payload small
         days = _posted_days_ago(r["applied_at"])
         j["days_since_applied"] = days
-        j["follow_up"] = r["status"] == "applied" and days is not None and days >= FOLLOW_UP_DAYS
+        j["follow_up"] = r["id"] in quiet
         j["next_step_due"] = _next_step_due(r["next_step_at"])
         jobs.append(j)
-    return jsonify({"columns": list(PIPELINE_COLUMNS), "follow_up_days": FOLLOW_UP_DAYS,
+    return jsonify({"columns": list(PIPELINE_COLUMNS), "follow_up_days": _follow_up_days(),
                     "jobs": jobs})
 
 
@@ -574,7 +610,7 @@ def api_job_detail(job_id: int):
         row = d.jobs.get(job_id)
     if not row:
         return jsonify({"error": f"no listing with id {job_id}"}), 404
-    return jsonify(job_to_dict(row))
+    return jsonify({**job_to_dict(row), "facts": facts.extract(row["description"])})
 
 
 @app.delete("/api/jobs/<int:job_id>")
@@ -813,6 +849,20 @@ def api_mail_put():
 def api_mail_delete():
     from . import mailbox
     mailbox.forget()
+    return jsonify(mailbox.public())
+
+
+@app.put("/api/mail/replies")
+def api_mail_replies():
+    """Turn on or off looking for replies from employers you applied to."""
+    from . import mailbox
+    on = (request.get_json(silent=True) or {}).get("on")
+    if not isinstance(on, bool):
+        return jsonify({"error": "send on: true or false"}), 400
+    try:
+        mailbox.set_replies(on, _write_json_atomic)
+    except mailbox.MailError as e:
+        return jsonify({"error": mailbox.message(e.code), "code": e.code}), 400
     return jsonify(mailbox.public())
 
 
