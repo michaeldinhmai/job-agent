@@ -216,6 +216,61 @@ skipped. Nothing is added until you click **Add selected companies** and save.
 
 <img alt="Settings tab on first run: welcome banner and the Search section with target titles, excluded titles and keyword weights" src="docs/settings.png">
 
+## Use it from Claude (MCP)
+
+job-agent can also be used from Claude Desktop, Claude Code or any other app
+that supports MCP (Model Context Protocol, a standard way for AI apps to use
+local tools). Ask in plain words, for example:
+
+- "What new jobs match me today? Show the top five."
+- "What's waiting on me?" (employer replies, follow-ups, next steps)
+- "Shortlist job 42 and add a note that I emailed the recruiter."
+- "Find 40 companies of every size hiring support leads near me and add the
+  ones with matching openings."
+
+It changes nothing about the dashboard. The MCP server is a small program on
+your computer that your AI app starts when it needs it, reading and writing
+the same jobs, settings and data folder as the dashboard. Use both side by
+side; nothing is uploaded or hosted anywhere. Your AI app does send the parts
+of your job search it reads (job titles, descriptions, notes) to its AI
+provider, as with anything you share in a chat.
+
+**Set it up (no coding):**
+
+1. Install [Claude Desktop](https://claude.ai/download) and open it once.
+2. Open job-agent, go to **Settings**, and under **Use job-agent from Claude**
+   click **Add to Claude Desktop**.
+3. Quit Claude Desktop completely (on Windows, also from the icon by the
+   clock) and open it again. **Settings > Developer** in Claude Desktop should
+   now list job-agent as running.
+
+**Claude Code:** copy the command shown under **Use job-agent from Claude**,
+or run `python -m jobagent mcp-setup` to print it. It looks like:
+
+```bash
+claude mcp add --scope user -e PYTHONPATH=/path/to/job-agent job-agent -- /path/to/job-agent/.venv/bin/python -m jobagent mcp
+```
+
+**Other MCP apps, or by hand:** the same place shows the JSON to add to your
+app's MCP settings (in Claude Desktop: **Settings > Developer > Edit Config**).
+From source it runs `<job-agent>/.venv/.../python -m jobagent mcp` with
+`PYTHONPATH` set to the job-agent folder; the Windows installer's version
+runs `job-agent.exe mcp`. `python -m jobagent mcp-setup
+--add-to-claude-desktop` does step 2 from a terminal, keeping a `.bak` copy
+of Claude Desktop's settings.
+
+**What Claude can do:** search and read your saved jobs (with quick facts and
+history), see what's waiting on you and your pipeline, read your search
+settings, change a job's status, add notes and next steps, accept or dismiss
+status updates from employer emails, add a job by hand, find new jobs, check
+your job-alert email, and look up and add company job boards (skipping
+companies you hide). Your app asks you before a tool runs, unless you allow
+it.
+
+**What it can't do, on purpose:** apply to jobs, delete anything, change
+your email or AI key settings, or see any password. Those stay in the
+dashboard.
+
 ## Applying
 
 Pick a listing and let job-agent fill in the form. In the dashboard, **Apply**
@@ -326,6 +381,8 @@ Everything in the dashboard is also available as `python -m jobagent <command>`:
 | `find-hm <id>` / `set-hm <id> <name>` | Build search queries for finding the hiring manager / record who it is |
 | `delete <id>` | Permanently delete a listing (`-y` skips the prompt) |
 | `contact add\|list\|show\|update\|delete` | Manage networking contacts |
+| `mcp` | Run the MCP server (your AI app starts this; see [Use it from Claude](#use-it-from-claude-mcp)) |
+| `mcp-setup [--add-to-claude-desktop]` | Show the MCP settings for this install, or add them to Claude Desktop |
 
 Resume tailoring directly: `python -m jobagent.autotailor generate <id> | batch | purge`.
 
@@ -375,7 +432,9 @@ These are deliberate choices, not missing features:
   account. Sources are public job-board APIs and feeds only.
 - **Local only.** The dashboard listens on 127.0.0.1, rejects cross-site
   requests that change data, and your data never leaves your computer except
-  as requests to the job boards themselves.
+  as requests to the job boards themselves. The optional MCP server talks only
+  to the AI app on your computer that starts it, over stdin/stdout, and has
+  no tools to apply, delete or change credentials.
 
 ## Development
 

@@ -15,3 +15,6 @@ anthropic>=2.19.0
 openai>=3.66.0
 # Keeps the AI API key in the OS credential store, not in a file.
 keyring>=25.7.0
+
+# Lets Claude Desktop, Claude Code and other MCP apps use your job search (optional).
+mcp>=2.3.0

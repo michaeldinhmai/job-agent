@@ -219,6 +219,64 @@ In your computer's password store, never in a file. job-agent only ever shows
 its last four characters. To remove it, click any job, then **AI match &
 tailor resume**, then **Forget API key**.
 
+## Using job-agent from Claude
+
+**Can I ask Claude about my job search?**
+Yes. Connect job-agent to the Claude Desktop app (or another AI app that
+supports MCP) and ask in plain words:
+- "What new jobs match me today?"
+- "What's waiting on me?"
+- "Move job 12 to interviewing and add a phone screen on Friday."
+- "Find more companies hiring for my titles."
+
+Claude uses the same jobs and settings as this dashboard, so changes show up
+in both.
+
+**How do I connect it to Claude Desktop?**
+1. Install Claude Desktop from claude.ai/download and open it once.
+2. In [Settings](#settings), under **Use job-agent from Claude**, click
+   **Add to Claude Desktop**.
+3. Quit Claude Desktop completely (on Windows, right-click its icon by the
+   clock and choose **Quit**), then open it again.
+
+To check, open **Settings > Developer** in Claude Desktop: job-agent should
+be listed as running. Then just ask Claude about your job search.
+
+**What is MCP?**
+Model Context Protocol: a standard way for AI apps to use tools on your
+computer. You don't need to know anything about it; the button above sets it
+up.
+
+**Do I need to keep the dashboard open?**
+No. Claude starts job-agent's helper on its own when it needs it. You can use
+the dashboard and Claude at the same time.
+
+**Does it upload my job search somewhere?**
+job-agent itself stays on your computer, and nothing is hosted online. But
+what Claude reads to answer you, like job titles, descriptions and your
+notes, goes to Claude like anything else you share in a chat.
+
+**What can Claude do, and what can't it?**
+It can find and read your jobs, change a job's status, add notes and next
+steps, accept or dismiss email updates, look for new jobs, check your
+job-alert email, and find and add companies. Claude Desktop asks you before
+each action unless you allow it.
+
+It can't apply to jobs, delete anything, change your email or AI key, or see
+any password.
+
+**I use Claude Code or another AI app.**
+In [Settings](#settings), under **Use job-agent from Claude**, copy the
+command for Claude Code, or open **Other MCP apps** for the settings to paste
+into your app.
+
+**job-agent doesn't show up in Claude Desktop.**
+- Make sure Claude Desktop was fully quit and reopened, not just closed.
+- Click **Add to Claude Desktop** again. If you moved or updated job-agent,
+  this points Claude to the new place.
+- Still missing? In Claude Desktop, open **Settings > Developer**: job-agent
+  is listed there with any error.
+
 ## Privacy and your data
 
 **Where is my information stored?**
@@ -230,7 +288,8 @@ otherwise it's in the job-agent folder.
 Only what you ask for: searches of the job pages you added, application forms
 you choose to fill, your email provider if you connect it, and the AI
 provider if you use one. The dashboard only accepts connections from your own
-computer.
+computer. If you connect Claude, what Claude reads to answer you goes to
+Claude.
 
 **Does it store my passwords?**
 Never your real passwords. For sites that need a sign-in, you sign in yourself

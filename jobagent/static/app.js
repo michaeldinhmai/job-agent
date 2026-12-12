@@ -1559,6 +1559,51 @@ function showSetupWizard() {
 
 document.getElementById("rerun-wizard").addEventListener("click", showSetupWizard);
 
+// ---------- use job-agent from Claude (MCP) ----------
+async function loadMcpSettings() {
+  const box = document.getElementById("mcp-settings");
+  const m = await (await fetch("/api/mcp")).json();
+  const json = JSON.stringify(m.snippet, null, 2);
+  box.innerHTML = `
+    <p class="hint">Ask Claude about your job search in plain words: "What's new today?", "What's waiting on me?",
+      "Shortlist the top three", "Find more companies hiring for my titles". Claude uses the same jobs and settings
+      as this dashboard, and asks before changing anything. It can't apply to jobs, delete anything or see your
+      passwords. <a href="#help" data-tab="help">More in Help</a>.</p>
+    ${m.available ? "" : `<p class="field-error">The MCP add-on isn't installed. Run <code>pip install -r requirements.txt</code>
+      in the job-agent folder, or run the start script again.</p>`}
+    <div class="setting"><label>Claude Desktop</label>
+      ${m.desktop.added ? `<div>Added. Quit Claude Desktop fully and open it again if job-agent isn't listed in its tools.</div>` : ""}
+      <div class="mail-row">
+        <button type="button" class="primary" id="mcp-add-desktop" ${m.desktop.path ? "" : "disabled"}>
+          ${m.desktop.added ? "Add again (update)" : "Add to Claude Desktop"}</button>
+        <span id="mcp-desktop-status" class="action-output"></span>
+      </div>
+      <small>${m.desktop.path ? `Adds job-agent to Claude Desktop's settings and keeps a backup of the old file.
+        Then quit Claude Desktop completely and open it again.` : "Claude Desktop isn't available on this system; use the settings below."}</small></div>
+    <div class="setting"><label>Claude Code</label>
+      <div class="mcp-code"><code id="mcp-claude-code">${escapeHtml(m.claude_code)}</code>
+        <button type="button" data-copy="mcp-claude-code">Copy</button></div>
+      <small>Paste this into a terminal once.</small></div>
+    <details class="setting"><summary>Other MCP apps, or set it up by hand</summary>
+      <div class="mcp-code"><pre id="mcp-json">${escapeHtml(json)}</pre>
+        <button type="button" data-copy="mcp-json">Copy</button></div>
+      <small>Add this to your app's MCP settings file. In Claude Desktop: Settings, Developer, Edit Config.</small></details>`;
+  box.querySelectorAll("[data-copy]").forEach(b => b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent); b.textContent = "Copied"; }
+    catch (e) { b.textContent = "Select and copy it"; }
+  }));
+  document.getElementById("mcp-add-desktop").addEventListener("click", async e => {
+    const out = document.getElementById("mcp-desktop-status");
+    e.target.disabled = true;
+    const res = await fetch("/api/mcp/claude-desktop", { method: "POST" });
+    const r = await res.json();
+    e.target.disabled = false;
+    out.className = "action-output " + (res.ok ? "success" : "error");
+    out.textContent = res.ok ? "Added. Quit Claude Desktop completely and open it again." : r.error;
+  });
+}
+loadMcpSettings();
+
 // ---------- find companies hiring for your titles ----------
 // A wide net: the AI (or a list the user pastes, e.g. from a chat) names
 // companies, the server checks each for a job board with open jobs, and the

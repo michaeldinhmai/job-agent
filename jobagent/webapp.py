@@ -480,6 +480,30 @@ def index():
     return app.send_static_file("index.html")
 
 
+@app.get("/api/mcp")
+def api_mcp():
+    """How to use job-agent from Claude Desktop, Claude Code or another MCP app."""
+    from . import mcp_setup
+    try:
+        import mcp  # noqa: F401
+        available = True
+    except ImportError:
+        available = False
+    return jsonify({"available": available, "snippet": mcp_setup.snippet(),
+                    "claude_code": mcp_setup.claude_code_command(), "desktop": mcp_setup.desktop_status()})
+
+
+@app.post("/api/mcp/claude-desktop")
+def api_mcp_add_to_desktop():
+    """Add job-agent to Claude Desktop's settings, keeping a .bak copy."""
+    from . import mcp_setup
+    try:
+        path = mcp_setup.add_to_desktop()
+    except mcp_setup.SetupError as e:
+        return jsonify({"error": str(e)}), 400
+    return jsonify({"path": str(path), "desktop": mcp_setup.desktop_status()})
+
+
 @app.get("/api/help")
 def api_help():
     """The Help tab's questions and answers, from docs/FAQ.md."""
