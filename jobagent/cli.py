@@ -702,6 +702,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true", help="also print the result as JSON (for the dashboard)")
     p.set_defaults(func=cmd_schedule)
 
+    p = sub.add_parser("mcp", help="run the MCP server (started by Claude Desktop or another MCP app)")
+    p.set_defaults(func=cmd_mcp)
+
+    p = sub.add_parser("mcp-setup", help="show how to add job-agent to Claude Desktop, Claude Code or another MCP app")
+    p.add_argument("--add-to-claude-desktop", action="store_true",
+                   help="add job-agent to Claude Desktop's settings (keeps a .bak copy)")
+    p.set_defaults(func=cmd_mcp_setup)
+
     p = sub.add_parser("list", help="show ranked matches")
     p.add_argument("--min-score", type=int)
     p.add_argument("--status", choices=STATUSES)
@@ -796,6 +804,31 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_export)
 
     return parser
+
+
+def cmd_mcp(args) -> None:
+    from . import mcp_server
+    mcp_server.main()
+
+
+def cmd_mcp_setup(args) -> int:
+    import json
+
+    from . import mcp_setup
+    if args.add_to_claude_desktop:
+        try:
+            path = mcp_setup.add_to_desktop()
+        except mcp_setup.SetupError as exc:
+            print(exc)
+            return 1
+        print(f"Added job-agent to Claude Desktop ({path}). Quit Claude Desktop fully and open it again.")
+        return 0
+    print("Claude Desktop: run this command again with --add-to-claude-desktop, or add this to")
+    print(f"{mcp_setup.desktop_status()['path'] or 'your MCP app settings'}:\n")
+    print(json.dumps(mcp_setup.snippet(), indent=2))
+    print("\nClaude Code:\n")
+    print("  " + mcp_setup.claude_code_command())
+    return 0
 
 
 def main(argv: list[str] | None = None) -> None:
