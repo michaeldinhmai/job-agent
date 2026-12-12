@@ -122,6 +122,21 @@ def cmd_digest(args) -> None:
     ]
     if mail_note:
         lines += [mail_note[0].upper() + mail_note[1:] + ".", ""]
+    # Things waiting on you: replies that suggest a status move, and
+    # applications that have gone quiet.
+    days = config.get("follow_up_days", 14)
+    with Database() as d:
+        updates = d.jobs.pending_suggestions()
+        quiet = d.jobs.follow_ups(days if type(days) is int else 14)
+    if updates:
+        lines += ["## Replies from employers", ""]
+        lines += [f"- {u['company']}, {u['title']}: looks like **{u['status']}** "
+                  f"(\"{u['evidence']}\"). Confirm on the dashboard." for u in updates]
+        lines.append("")
+    if quiet:
+        lines += ["## Time to follow up", ""]
+        lines += [f"- {q['company']}, {q['title']}: no news for {q['days_quiet']} days ({q['status']})" for q in quiet]
+        lines.append("")
     for j in matches:
         lines += [
             f"## [{j['id']}] {j['title']} — {j['company'] or j['source']}  (score {j['score']})",
@@ -134,7 +149,7 @@ def cmd_digest(args) -> None:
     out.write_text("\n".join(lines), encoding="utf-8")
     print(f"\n{len(matches)} new matches -> {out}")
     _emit(args, {"new": new, "seen": seen, "matches": len(matches), "failed": failed,
-                 "mail": mail, "report": out.name})
+                 "mail": mail, "report": out.name, "updates": len(updates), "follow_ups": len(quiet)})
 
 
 def cmd_import_email(args) -> int:

@@ -131,7 +131,7 @@ def address_checks_and_known_providers():
             raise AssertionError(body)
     s = mailbox.validate({"address": " a@example.org ", "server": "IMAP.Example.org", "password": PASSWORD})
     assert s == {"address": "a@example.org", "server": "imap.example.org",
-                 "password": "abcdefghijklmnop", "trash": True}, s
+                 "password": "abcdefghijklmnop", "trash": True, "replies": False}, s
 
 
 @check
@@ -235,6 +235,41 @@ def daily_digest_checks_connected_mailbox(tmp, client):
         db.ROOT, autotailor.purge_old = real_root, real_purge
     report = next((tmp / "reports").glob("digest-*.md")).read_text(encoding="utf-8")
     assert "2 new listing(s) from 1 job-alert email(s)" in report, report
+
+
+REPLY = (b"From: Contoso Demo Recruiting <talent@contoso.example>\r\nSubject: Next steps\r\n"
+         b"Message-ID: <r1@contoso.example>\r\n\r\nThanks for applying. We'd like to schedule a call with you.")
+STRANGER = (b"From: Someone <a@elsewhere.example>\r\nSubject: Lunch?\r\n\r\n"
+            b"We'd like to schedule a call about lunch.")
+
+
+@check
+@sandbox
+def replies_from_employers_become_suggestions_only_when_turned_on(tmp, client):
+    connect(client)
+    with Database(tmp / "t.db") as d:
+        d.jobs.upsert({"source": "manual", "company": "Contoso Demo", "title": "Support Lead",
+                       "location": "Remote", "url": "https://example.test/c1", "description": "", "posted_at": None})
+        d.jobs.set_status(1, "applied")
+        d.commit()
+    INBOX.update({b"7": ALERT, b"8": REPLY, b"9": STRANGER})
+    assert client.post("/api/mail/check").get_json()["updates"] == 0  # off by default
+    assert client.get("/api/reminders").get_json()["updates"] == []
+
+    assert client.put("/api/mail/replies", json={"on": True}).get_json()["replies"] is True
+    r = client.post("/api/mail/check").get_json()
+    assert r["updates"] == 1, r
+    assert b"8" in INBOX and b"9" in INBOX  # replies are never moved
+    updates = client.get("/api/reminders").get_json()["updates"]
+    assert [(u["job_id"], u["status"]) for u in updates] == [(1, "interviewing")], updates
+    assert "schedule a call" in updates[0]["evidence"]
+    assert client.post("/api/mail/check").get_json()["updates"] == 0  # same email, no repeat
+
+    assert client.post(f"/api/suggestions/{updates[0]['id']}", json={"accept": True}).status_code == 200
+    with Database(tmp / "t.db") as d:
+        assert d.jobs.get(1)["status"] == "interviewing"
+    assert client.post(f"/api/suggestions/{updates[0]['id']}", json={"accept": True}).status_code == 404
+    assert client.get("/api/reminders").get_json()["updates"] == []
 
 
 @check

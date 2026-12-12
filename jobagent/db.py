@@ -87,6 +87,21 @@ CREATE TABLE IF NOT EXISTS job_events (
     text   TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_job_events_job ON job_events(job_id);
+
+-- Status moves suggested by replies from employers ("we'd like to schedule
+-- an interview"). The user accepts or dismisses each; nothing moves alone.
+CREATE TABLE IF NOT EXISTS status_suggestions (
+    id         INTEGER PRIMARY KEY,
+    job_id     INTEGER NOT NULL REFERENCES jobs(id),
+    status     TEXT NOT NULL,
+    evidence   TEXT NOT NULL,
+    subject    TEXT,
+    sender     TEXT,
+    message_id TEXT NOT NULL,
+    state      TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'accepted', 'dismissed')),
+    created_at TEXT NOT NULL,
+    UNIQUE (message_id, job_id)
+);
 """
 
 
@@ -275,7 +290,59 @@ class JobRepository:
     def get(self, job_id: int) -> sqlite3.Row | None:
         return self.conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
 
+    def add_suggestion(self, s: dict) -> bool:
+        """Store a suggestion from an email; False if that email was already read."""
+        return self.conn.execute(
+            "INSERT OR IGNORE INTO status_suggestions (job_id, status, evidence, subject, sender, "
+            "message_id, created_at) VALUES (:job_id, :status, :evidence, :subject, :sender, :message_id, :at)",
+            {**s, "at": now()}).rowcount > 0
+
+    def pending_suggestions(self) -> list[sqlite3.Row]:
+        """Open suggestions that still make sense for the job's current status."""
+        return self.conn.execute("""
+            SELECT s.*, j.title, j.company, j.status AS current_status FROM status_suggestions s
+            JOIN jobs j ON j.id = s.job_id WHERE s.state = 'pending' AND j.status != s.status
+            ORDER BY s.created_at DESC, s.id DESC""").fetchall()
+
+    def resolve_suggestion(self, suggestion_id: int, accept: bool) -> sqlite3.Row | None:
+        row = self.conn.execute("SELECT * FROM status_suggestions WHERE id = ? AND state = 'pending'",
+                                (suggestion_id,)).fetchone()
+        if not row:
+            return None
+        self.conn.execute("UPDATE status_suggestions SET state = ? WHERE id = ?",
+                          ("accepted" if accept else "dismissed", suggestion_id))
+        if accept:
+            self.set_status(row["job_id"], row["status"])
+            self.add_note(row["job_id"], f"Moved to {row['status']} from an email: {row['subject'] or row['evidence']}")
+        return row
+
+    def follow_ups(self, days: int) -> list[dict]:
+        """Applied or interviewing jobs with no activity (applying, a status
+        change or a note) for `days` days and no upcoming next step, quietest
+        first. 0 days turns this off."""
+        if days <= 0:
+            return []
+        rows = self.conn.execute("""
+            SELECT j.id, j.title, j.company, j.status,
+                   MAX(COALESCE(j.applied_at, ''),
+                       COALESCE((SELECT MAX(e.at) FROM job_events e WHERE e.job_id = j.id), '')) AS last_activity
+            FROM jobs j WHERE j.status IN ('applied', 'interviewing')
+              AND (j.next_step_at IS NULL OR j.next_step_at = '' OR j.next_step_at < date('now'))
+            """).fetchall()
+        out = []
+        for r in rows:
+            try:
+                last = datetime.fromisoformat(r["last_activity"])
+            except ValueError:
+                continue
+            quiet = (datetime.now(timezone.utc) - (last if last.tzinfo else last.replace(tzinfo=timezone.utc))).days
+            if quiet >= days:
+                out.append({"id": r["id"], "title": r["title"], "company": r["company"],
+                             "status": r["status"], "days_quiet": quiet})
+        return sorted(out, key=lambda j: -j["days_quiet"])
+
     def delete(self, job_id: int) -> bool:
+        self.conn.execute("DELETE FROM status_suggestions WHERE job_id = ?", (job_id,))
         self.conn.execute("DELETE FROM job_events WHERE job_id = ?", (job_id,))
         cur = self.conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
         return cur.rowcount > 0
