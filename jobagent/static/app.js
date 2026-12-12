@@ -265,14 +265,59 @@ async function showJobDetail(id) {
       </div>`;
   });
 
-  document.getElementById("run-apply").addEventListener("click", async () => {
-    if (!confirm(`Launch the application pre-fill for "${j.title}" @ ${j.company}?\n\n`
-      + "This opens a real browser window and fills your real profile info into "
-      + "the employer's actual application form. It stops before submitting — "
-      + "you review and click submit yourself.")) return;
-    resultBox.innerHTML = "<label>Apply</label><div>launching…</div>";
-    const data = await (await fetch(`/api/jobs/${id}/apply`, { method: "POST" })).json();
-    resultBox.innerHTML = `<label>Apply</label><div class="reasons">${escapeHtml(data.message || data.error)}</div>`;
+  document.getElementById("run-apply").addEventListener("click", () => showReread(j, resultBox));
+}
+
+// ---------- reread before applying ----------
+// Every pre-fill starts here: the posting is shown again and the user scrolls
+// through it and confirms before anything is filled in. If they've applied
+// to a similar posting, the lines only this one has are pointed out, so
+// near-duplicate applications don't miss what this role asks for.
+async function showReread(j, box) {
+  box.innerHTML = "<label>Before you apply</label><div>Loading the posting…</div>";
+  const res = await fetch(`/api/jobs/${j.id}/reread`);
+  const r = await res.json();
+  if (!res.ok) { box.innerHTML = `<label>Before you apply</label><div class="field-error">${escapeHtml(r.error)}</div>`; return; }
+  const differences = new Set();
+  const similar = r.similar.map(s => {
+    s.only_here.forEach(line => differences.add(line));
+    const when = s.applied_at ? ` on ${escapeHtml(s.applied_at.slice(0, 10))}` : "";
+    const verb = ["applied", "interviewing", "offer", "rejected"].includes(s.status) || s.applied_at ? "applied to" : "have";
+    return `<div class="reread-similar">You ${verb} <b>${escapeHtml(s.title)}</b> at ${escapeHtml(s.company || "?")}${when}:
+      ${Math.round(s.similarity * 100)}% the same wording.
+      ${s.only_here.length ? `<div>Only in <i>this</i> posting:</div><ul>${s.only_here.map(l => `<li>${escapeHtml(l)}</li>`).join("")}</ul>`
+                           : "<div>No lines that the other one doesn't have.</div>"}</div>`;
+  }).join("");
+  let jd = escapeHtml(r.description);
+  for (const line of differences) jd = jd.replace(escapeHtml(line), m => `<mark>${m}</mark>`);
+  box.innerHTML = `<label>Before you apply: reread the posting</label>
+    <p class="hint">Take a minute to read what this role asks for, so your application fits <i>this</i> job${r.similar.length ? ", not the similar one" : ""}.</p>
+    ${similar}
+    ${r.description ? `<pre class="desc reread-jd" tabindex="0">${jd}</pre>`
+      : `<div class="reasons">No description is saved for this listing. <a href="${safeHref(j.url)}" target="_blank" rel="noopener">Open the posting</a> and read it there.</div>`}
+    <small id="reread-hint">${r.description ? "Scroll to the end of the description to continue." : ""}</small>
+    <label class="checkbox-label reread-confirm"><input type="checkbox" id="reread-ok" disabled>
+      I've reread this posting and my application fits this role</label>
+    <div class="mail-row"><button type="button" class="primary" id="reread-go" disabled>Start pre-fill</button>
+      <small>Opens the employer's form in a separate browser window and fills in your details. It stops before submitting: you review and submit.</small></div>`;
+  const ok = document.getElementById("reread-ok");
+  const go = document.getElementById("reread-go");
+  const pre = box.querySelector(".reread-jd");
+  const unlock = () => { ok.disabled = false; document.getElementById("reread-hint").textContent = ""; };
+  if (!pre) unlock();
+  else {
+    const atEnd = () => pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
+    if (atEnd()) unlock();
+    pre.addEventListener("scroll", () => { if (atEnd()) unlock(); });
+  }
+  ok.addEventListener("change", () => { go.disabled = !ok.checked; });
+  go.addEventListener("click", async () => {
+    go.disabled = true;
+    const data = await (await fetch(`/api/jobs/${j.id}/apply`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reread: true }),
+    })).json();
+    box.innerHTML = `<label>Apply</label><div class="reasons">${escapeHtml(data.message || data.error)}</div>`;
+    loadTimeline(j.id);
   });
 }
 
@@ -309,8 +354,12 @@ function showImportEmailForm() {
     const t = data.reduce((a, r) => ({ found: a.found + r.found, added: a.added + r.added, dup: a.dup + r.duplicates }),
                           { found: 0, added: 0, dup: 0 });
     const missed = data.filter(r => r.found === 0).length;
+    const byAi = data.filter(r => r.read_by_ai).length;
+    const aiError = data.map(r => r.ai_error).find(Boolean);
     box.innerHTML = `<div class="reasons">${t.added} new listing(s) added, ${t.dup} you already had.
-      ${missed ? `<br>${missed} email(s) had no job listings job-agent recognises.` : ""}</div>
+      ${byAi ? `<br>${byAi} email(s) were read by AI: check the jobs it added.` : ""}
+      ${missed ? `<br>${missed} email(s) had no job listings job-agent recognises.` : ""}
+      ${aiError ? `<br>AI couldn't read them: ${escapeHtml(aiError)}` : ""}</div>
       <ul>${data.flatMap(r => r.listings).map(j => `<li>${escapeHtml(j.title)} @ ${escapeHtml(j.company || "?")}</li>`).join("")}</ul>`;
     loadJobs(); loadSummary(); loadFilterOptions();
   });
@@ -604,7 +653,9 @@ function mailSummary(r) {
   return `${r.added} new listing(s) added from ${r.imported} alert email(s)` +
     (r.duplicates ? `, ${r.duplicates} you already had` : "") + "." +
     (r.trashed ? ` ${r.trashed} email(s) moved to Trash.` : "") +
-    (r.unrecognised.length ? ` ${r.unrecognised.length} email(s) left in your inbox.` : "");
+    (r.unrecognised.length ? ` ${r.unrecognised.length} email(s) left in your inbox.` : "") +
+    (r.read_by_ai ? ` ${r.read_by_ai} email(s) were read by AI.` : "") +
+    (r.ai_error ? ` AI couldn't read the rest: ${r.ai_error}` : "");
 }
 
 // Top-bar Check email: sweeps the connected mailbox, or takes the user to
@@ -892,6 +943,7 @@ async function loadSettings() {
     `<span id="settings-output" class="action-output"></span></div>`;
   loadSuggestions();
   loadBoardFinder();
+  loadTitleSuggester();
   loadResumeUpload();
   loadMailSettings();
   return s;
@@ -961,7 +1013,22 @@ async function loadMailSettings() {
   document.getElementById("mail-settings")?.remove();
   actions.insertAdjacentHTML("beforebegin", `<fieldset id="mail-settings"><legend>Job-alert emails</legend></fieldset>`);
   const box = document.getElementById("mail-settings");
-  const mail = await (await fetch("/api/mail")).json();
+  const [mail, ai] = await Promise.all([fetch("/api/mail").then(r => r.json()), fetch("/api/llm").then(r => r.json())]);
+  // Opt-in: AI reads alert emails job-agent doesn't recognise (only with an AI key).
+  const aiRow = () => {
+    if (!ai.configured) return;
+    box.insertAdjacentHTML("beforeend", `
+      <div class="setting"><label class="checkbox-label"><input type="checkbox" id="mail-ai" ${ai.read_emails ? "checked" : ""}>
+        Use AI (${escapeHtml(ai.label)}) to read job emails job-agent doesn't recognise</label>
+        <small>For alerts from other job sites or company newsletters. Only those emails are sent to ${escapeHtml(ai.label)};
+          ones from LinkedIn, Indeed, Glassdoor and ZipRecruiter are read on this computer as usual.</small></div>`);
+    document.getElementById("mail-ai").addEventListener("change", async e => {
+      const res = await fetch("/api/llm/read-emails", {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: e.target.checked }),
+      });
+      if (!res.ok) { e.target.checked = !e.target.checked; alert((await res.json()).error); }
+    });
+  };
   const intro = `<p class="hint">Get job alerts by email from LinkedIn, Indeed, Glassdoor or ZipRecruiter?
     Connect your email and job-agent adds those jobs for you: when you click <b>Check email now</b>,
     and every morning if the daily schedule is on.</p>`;
@@ -977,6 +1044,7 @@ async function loadMailSettings() {
         </div>
         <div id="mail-result" class="action-output"></div>
       </div>`);
+    aiRow();
     document.getElementById("mail-check").addEventListener("click", async e => {
       const out = document.getElementById("mail-result");
       e.target.disabled = true;
@@ -1010,6 +1078,7 @@ async function loadMailSettings() {
       Move alert emails to Trash after their jobs are added</label>
     <div class="mail-row"><button type="button" class="primary" id="mail-connect">Connect</button>
       <span id="mail-status" class="action-output"></span></div>`);
+  aiRow();
   box.querySelectorAll("input").forEach(i => i.addEventListener("keydown", e => {
     if (e.key === "Enter") e.preventDefault();  // don't submit the settings form
   }));
@@ -1041,6 +1110,92 @@ async function loadMailSettings() {
   });
 }
 
+// ---------- job titles from your resume ----------
+// "Suggest titles from my resume": with an AI key the provider suggests
+// titles, each with the resume line it's based on, and the user ticks which
+// to add. Without a key it copies a prompt to paste into claude.ai or
+// chatgpt.com. Either way, nothing is saved until the user saves.
+function titleSuggester(box, addTitles) {
+  box.innerHTML = `<button type="button" class="ts-go">Suggest titles from my resume</button>
+    <div class="ts-out"></div>`;
+  const out = box.querySelector(".ts-out");
+  const uploadThen = retry => {
+    out.innerHTML = `<div class="ts-upload"><small>Upload your resume (Word, .docx) first:</small>
+      <input type="file" accept=".docx"> <small class="ts-status"></small></div>`;
+    out.querySelector("input").addEventListener("change", async e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const form = new FormData();
+      form.append("file", file);
+      out.querySelector(".ts-status").textContent = "Uploading…";
+      const res = await fetch("/api/resume", { method: "POST", body: form });
+      const data = await res.json();
+      if (!res.ok) { out.querySelector(".ts-status").textContent = data.error; return; }
+      retry();
+    });
+  };
+  const copyPrompt = async () => {
+    const data = await (await fetch("/api/ai/title-prompt")).json();
+    let copied = false;
+    try { await navigator.clipboard.writeText(data.prompt); copied = true; } catch (e) { /* copy by hand */ }
+    out.innerHTML = `<div class="ai-option"><b>${copied ? "Prompt copied." : "Copy this prompt."}</b>
+      <small>Paste it into a new chat at <a href="https://claude.ai/new" target="_blank" rel="noopener">claude.ai</a>
+        or <a href="https://chatgpt.com/" target="_blank" rel="noopener">chatgpt.com</a>, then add the titles you like above.
+        ${data.includes_resume ? "" : "Your resume isn't uploaded, so paste its text where the prompt says."}</small>
+      <textarea class="ai-prompt" rows="6" readonly>${escapeHtml(data.prompt)}</textarea></div>`;
+  };
+  const suggest = async () => {
+    out.innerHTML = "<small>Reading your resume…</small>";
+    const res = await fetch("/api/ai/title-suggestions", { method: "POST" });
+    const data = await res.json();
+    if (data.needs_resume) return uploadThen(suggest);
+    if (data.needs_key) {
+      out.innerHTML = `<div class="ai-option"><small>No AI key is set up. You can still get suggestions from your own
+        Claude or ChatGPT chat: copy a prompt with your resume and paste it there.</small>
+        <div class="mail-row"><button type="button" class="ts-copy">Copy prompt</button>
+          <button type="button" class="ts-upload-first link-button">Upload my resume first</button></div></div>`;
+      out.querySelector(".ts-copy").addEventListener("click", copyPrompt);
+      out.querySelector(".ts-upload-first").addEventListener("click", () => uploadThen(copyPrompt));
+      return;
+    }
+    if (!res.ok) { out.innerHTML = `<small class="field-error">${escapeHtml(data.error)}</small>`; return; }
+    if (!data.titles.length) { out.innerHTML = "<small>No suggestions this time. Try again.</small>"; return; }
+    out.innerHTML = `<div class="ts-list">${data.titles.map((s, i) => `
+        <label class="ts-item"><input type="checkbox" data-i="${i}" ${s.fit === "close" ? "checked" : ""}>
+          <span><b>${escapeHtml(s.title)}</b> <span class="ts-tag ${s.fit}">${s.fit === "close" ? "Close fit" : "Next step"}</span>
+            <small>${escapeHtml(s.why)}<br>From your resume: “${escapeHtml(s.evidence)}”</small></span></label>`).join("")}</div>
+      <button type="button" class="primary ts-add">Add selected titles</button>
+      <small class="hint">Your resume was sent to the AI provider to make these suggestions.</small>`;
+    out.querySelector(".ts-add").addEventListener("click", () => {
+      const picked = [...out.querySelectorAll("input:checked")].map(c => data.titles[c.dataset.i].title);
+      const added = addTitles(picked);
+      const already = picked.length - added;
+      out.innerHTML = `<small>Added ${added} title${added === 1 ? "" : "s"}` +
+        (already ? ` (${already} already in your list)` : "") + ".</small>";
+    });
+  };
+  box.querySelector(".ts-go").addEventListener("click", suggest);
+}
+
+// Adds titles to a one-per-line textarea, skipping ones already there.
+// Returns how many were added.
+function addTitleLines(area, titles) {
+  const lines = area.value.split("\n").map(s => s.trim()).filter(Boolean);
+  const before = lines.length;
+  for (const title of titles) if (!lines.some(l => l.toLowerCase() === title.toLowerCase())) lines.push(title);
+  area.value = lines.join("\n");
+  return lines.length - before;
+}
+
+function loadTitleSuggester() {
+  const idx = settingsFields.findIndex(f => f.file === "config" && f.path === "titles.include");
+  const setting = document.getElementById(`setting-${idx}`)?.closest(".setting");
+  if (!setting) return;
+  setting.insertAdjacentHTML("beforeend", `<div class="title-suggester"></div>`);
+  titleSuggester(setting.querySelector(".title-suggester"),
+    titles => addTitleLines(document.getElementById(`setting-${idx}`), titles));
+}
+
 // ---------- first-run setup wizard ----------
 // Four short steps instead of the whole Settings page: what job, where,
 // which companies, and (optionally) about you. It saves through the same
@@ -1056,9 +1211,14 @@ function showSetupWizard() {
     <ol class="wizard-steps"><li class="active">Job</li><li>Where</li><li>Companies</li><li>You</li></ol>
 
     <div class="wizard-step" data-step="0">
+      <div id="wz-describe" class="field hidden"><label for="wz-description">Describe the job you want, in your own words</label>
+        <textarea id="wz-description" rows="3" placeholder="e.g. I've done IT support for 6 years and want a customer-facing tech role, remote or near Chicago. Not management."></textarea>
+        <div class="mail-row"><button type="button" id="wz-suggest">Fill in for me</button>
+          <small id="wz-suggest-status"></small></div></div>
       <div class="field"><label for="wz-titles">What job titles are you looking for?</label>
         <textarea id="wz-titles" rows="4" placeholder="One per line, e.g.&#10;Customer Success Manager&#10;Account Manager">${escapeHtml((field("titles.include").value || []).join("\n"))}</textarea>
-        <small>A listing shows up if its title contains one of these. Shorter is broader: "analyst" finds more than "senior data analyst".</small></div>
+        <small>A listing shows up if its title contains one of these. Shorter is broader: "analyst" finds more than "senior data analyst".</small>
+        <div id="wz-titles-suggester" class="title-suggester"></div></div>
       <div class="field"><label for="wz-exclude">Any titles to skip? (optional)</label>
         <input id="wz-exclude" type="text" placeholder="e.g. intern, director" value="${escapeHtml((field("titles.exclude").value || []).join(", "))}"></div>
     </div>
@@ -1104,6 +1264,37 @@ function showSetupWizard() {
   const $ = id => document.getElementById(id);
   const splitList = s => s.split(/[\n,]/).map(x => x.trim()).filter(Boolean);
   let step = 0;
+  let suggestedKeywords = null;  // keyword weights and blocks from AI, saved with the rest
+  titleSuggester($("wz-titles-suggester"), titles => addTitleLines($("wz-titles"), titles));
+
+  fetch("/api/llm").then(r => r.json()).then(ai => {
+    if (!ai.configured || !$("wz-describe")) return;
+    $("wz-describe").classList.remove("hidden");
+    $("wz-suggest").textContent = `Fill in for me (uses ${ai.label})`;
+  });
+  $("wz-suggest").addEventListener("click", async () => {
+    const status = $("wz-suggest-status");
+    $("wz-suggest").disabled = true;
+    status.className = ""; status.textContent = "Thinking…";
+    try {
+      const res = await fetch("/api/ai/search-suggestions", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ description: $("wz-description").value }),
+      });
+      const s = await res.json();
+      if (!res.ok) { status.className = "field-error"; status.textContent = s.error; return; }
+      $("wz-titles").value = s["titles.include"].join("\n");
+      $("wz-exclude").value = s["titles.exclude"].join(", ");
+      $("wz-us").checked = s["locations.united_states_only"];
+      $("wz-cities").value = s["locations.local_cities"].join(", ");
+      suggestedKeywords = { "keywords.boost": s["keywords.boost"], "keywords.block": s["keywords.block"] };
+      const words = Object.entries(s["keywords.boost"]).map(([k, w]) => `${k} ${w > 0 ? "+" : ""}${w}`);
+      status.textContent = "Filled in below and in the next step: check and edit before saving." +
+        (words.length ? ` Ranking words: ${words.join(", ")}.` : "");
+    } finally {
+      $("wz-suggest").disabled = false;
+    }
+  });
 
   const renderAdded = () => {
     const chips = Object.entries(boards).flatMap(([ats, slugs]) => [...slugs].map(slug =>
@@ -1161,6 +1352,7 @@ function showSetupWizard() {
       "locations.united_states_only": $("wz-us").checked,
       "locations.local_cities": splitList($("wz-cities").value),
       "sources.remoteok": $("wz-remoteok").checked,
+      ...(suggestedKeywords || {}),
     };
     for (const [ats, slugs] of Object.entries(boards)) config["sources." + ats] = [...slugs];
     const profile = { "name.first": $("wz-first").value.trim(), "name.last": $("wz-last").value.trim(),

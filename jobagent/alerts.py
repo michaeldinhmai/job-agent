@@ -193,9 +193,9 @@ def parse_text(body: str) -> list[dict]:
     return list(jobs.values())
 
 
-def parse_message(raw: str | bytes) -> list[dict]:
-    """Listings from a raw email (.eml / "Show original"), an HTML body, or
-    plain text. HTML is preferred when both are present."""
+def _body(raw: str | bytes) -> tuple[str, bool]:
+    """(body, is_html) from a raw email (.eml / "Show original"), an HTML
+    body, or plain text. HTML is preferred when both are present."""
     if isinstance(raw, bytes):
         raw = raw.decode("utf-8", errors="replace")
     head = raw[:4000]
@@ -203,12 +203,15 @@ def parse_message(raw: str | bytes) -> list[dict]:
         msg = email.message_from_string(raw, policy=email.policy.default)
         part = msg.get_body(preferencelist=("html", "plain"))
         if part is not None:
-            body = part.get_content()
-            return parse_html(body) if part.get_content_type() == "text/html" else parse_text(body)
+            return part.get_content(), part.get_content_type() == "text/html"
     lowered = raw.lower()
-    if re.search(r"<a\s", lowered) and "href" in lowered:
-        return parse_html(raw)
-    return parse_text(raw)
+    return raw, bool(re.search(r"<a\s", lowered) and "href" in lowered)
+
+
+def parse_message(raw: str | bytes) -> list[dict]:
+    """Listings from an email from one of the known alert senders."""
+    body, is_html = _body(raw)
+    return parse_html(body) if is_html else parse_text(body)
 
 
 def add_listings(d, config: dict, jobs: list[dict]) -> dict:
@@ -227,3 +230,102 @@ def add_listings(d, config: dict, jobs: list[dict]) -> dict:
     d.commit()
     return {"found": len(jobs), "added": len(added), "duplicates": len(jobs) - len(added),
             "listings": added}
+
+
+# ---------- emails the built-in reader doesn't recognise: optional AI ----------
+
+# Query parameters that identify a job on common job sites. Everything else
+# (sign-in tokens, tracking, the recipient's email) is dropped.
+_JOB_PARAMS = {"jk", "vjk", "jl", "joblistingid", "jobid", "job_id", "gh_jid", "jid",
+               "id", "req", "reqid", "requisitionid", "postingid"}
+# ponytail: name-based guess at click-tracking redirects; a link it misses is
+# saved as a token-free but useless redirect address, never with its token.
+_REDIRECT = re.compile(r"^(click|clicks|link|links|email|e|t|tr|track|trk|go|r|url\d*|mail|lnk|em)\.|"
+                       r"(^|\.)(sendgrid\.net|mailchimp\.com|list-manage\.com|hubspotlinks\.com|"
+                       r"mandrillapp\.com|mcsv\.net|exacttarget\.com|bit\.ly)$")
+
+
+def email_content(raw: str | bytes) -> tuple[str, list[str]]:
+    """The email's visible text and its links, for the AI to read."""
+    body, is_html = _body(raw)
+    if not is_html:
+        return body, re.findall(r"https?://[^\s<>\"]+", body)
+    collector = _Collector()
+    collector.feed(body)
+    text, links = [], []
+    for item in collector.items:
+        if item[0] == "text":
+            text.append(item[1])
+        elif item[0] == "break":
+            text.append("\n")
+        elif item[1]:
+            links.append(item[1])
+            text.append(f" {item[2]} [link {len(links) - 1}] ")
+    return re.sub(r"\n\s*\n+", "\n", " ".join(text)), links
+
+
+def clean_link(href: str) -> str | None:
+    """A job link with tokens and tracking removed, or None if it's a
+    click-tracking redirect (opening it is the only way to learn where it
+    goes, and job-agent never opens links from emails)."""
+    known = canonical_job_url(href)
+    if known:
+        return known[1]
+    href = html.unescape(href or "").strip()
+    try:
+        parts = urlsplit(href)
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    if parts.scheme not in ("http", "https") or not host or _REDIRECT.search(host):
+        return None
+    if re.search(r"/(ls/click|wf/click|click|track|redirect|unsubscribe)\b", parts.path, re.I):
+        return None
+    keep = [f"{k}={v[0]}" for k, v in parse_qs(parts.query).items() if k.lower() in _JOB_PARAMS]
+    return f"https://{host}{parts.path}" + ("?" + "&".join(keep) if keep else "")
+
+
+def _seen_in(value: str, text_norm: str) -> bool:
+    value = _clean(value).lower()
+    return len(value) >= 2 and value in text_norm
+
+
+def parse_with_ai(raw: str | bytes, settings: dict | None = None) -> list[dict]:
+    """Listings from any job email, read by the configured AI. Every title,
+    company and location must appear in the email itself, so the model can't
+    add a job that isn't there. Raises llm.LLMError."""
+    from urllib.parse import quote_plus
+
+    from . import llm
+
+    text, links = email_content(raw)
+    text_norm = _clean(text).lower()
+    jobs: dict[str, dict] = {}
+    for j in llm.extract_jobs(text, links, settings):
+        title = _clean(j.get("title"))[:150]
+        if not 3 <= len(title) or not _seen_in(title, text_norm) or _NOT_TITLES.match(title):
+            continue
+        company = _clean(j.get("company"))[:150] or None
+        if company and not _seen_in(company, text_norm):
+            company = None
+        location = _clean(j.get("location"))[:150] or None
+        if location and not _seen_in(location, text_norm):
+            location = None
+        i = j.get("link")
+        url = clean_link(links[i]) if isinstance(i, int) and 0 <= i < len(links) else None
+        # No usable link: a web search for the job, so it can still be found.
+        url = url or ("https://www.google.com/search?q=" +
+                      quote_plus(" ".join(filter(None, [title, company, "job"]))))
+        if url not in jobs:
+            jobs[url] = {"source": "email-ai", "url": url, "title": title, "company": company,
+                         "location": location, "description": None, "posted_at": None}
+    return list(jobs.values())
+
+
+def read_email(raw: str | bytes, ai: dict | None = None) -> tuple[list[dict], bool]:
+    """(listings, read_by_ai). The built-in reader first; if it finds nothing
+    and AI settings are given, the AI reads the email. Raises llm.LLMError."""
+    jobs = parse_message(raw)
+    if jobs or not ai:
+        return jobs, False
+    return parse_with_ai(raw, ai), True

@@ -551,8 +551,19 @@ def api_import_email():
     config, err = _safe_load_config()
     if err:
         return err
+    from . import llm
+    ai = llm.load_settings()
+    ai = ai if ai and ai["read_emails"] else None
+    results = []
     with Database() as d:
-        results = [alerts.add_listings(d, config, alerts.parse_message(e)) for e in emails]
+        for e in emails:
+            try:
+                jobs, by_ai = alerts.read_email(e, ai)
+                ai_error = None
+            except llm.LLMError as exc:
+                jobs, by_ai, ai_error = [], False, llm.message(exc.code, ai["provider"])
+            results.append({**alerts.add_listings(d, config, jobs), "read_by_ai": by_ai,
+                            "ai_error": ai_error})
     return jsonify(results)
 
 
@@ -722,6 +733,60 @@ def api_llm_delete():
     return jsonify(llm.public_settings())
 
 
+@app.put("/api/llm/read-emails")
+def api_llm_read_emails():
+    """Opt in or out of AI reading alert emails the built-in reader can't."""
+    from . import llm
+    on = (request.get_json(silent=True) or {}).get("on")
+    if not isinstance(on, bool):
+        return jsonify({"error": "on must be true or false"}), 400
+    try:
+        llm.set_read_emails(on, _write_json_atomic)
+    except llm.LLMError as e:
+        return jsonify({"error": llm.message(e.code)}), 400
+    return jsonify(llm.public_settings())
+
+
+@app.post("/api/ai/title-suggestions")
+def api_ai_title_suggestions():
+    """Job titles that fit the saved resume, each with the resume line it's
+    based on. Not saved: the user picks which to add."""
+    from . import llm
+    settings = llm.load_settings()
+    if not settings:
+        return jsonify({"error": "No API key set up.", "needs_key": True}), 400
+    resume_text, err_msg = _resume_text()
+    if err_msg:
+        return jsonify({"error": "Upload your resume first.", "needs_resume": True}), 400
+    try:
+        return jsonify(llm.suggest_titles(resume_text, settings))
+    except llm.LLMError as e:
+        return jsonify({"error": llm.message(e.code, settings["provider"])}), 502
+
+
+@app.get("/api/ai/title-prompt")
+def api_ai_title_prompt():
+    """The no-key path: a prompt with the resume to paste into a chat."""
+    from . import llm
+    resume_text, _ = _resume_text()
+    return jsonify({"prompt": llm.build_titles_prompt(resume_text, for_chat=True),
+                    "includes_resume": resume_text is not None})
+
+
+@app.post("/api/ai/search-suggestions")
+def api_ai_search_suggestions():
+    """Search settings suggested from a sentence. Not saved: the user reviews them."""
+    from . import llm
+    description = (request.get_json(silent=True) or {}).get("description")
+    if not isinstance(description, str) or len(description.strip()) < 10:
+        return jsonify({"error": "Describe the job you want in a sentence or two."}), 400
+    settings = llm.load_settings()
+    try:
+        return jsonify(llm.suggest_search(description, settings))
+    except llm.LLMError as e:
+        return jsonify({"error": llm.message(e.code, settings and settings["provider"])}), 400
+
+
 # ---------- job-alert emails from the user's mailbox ----------
 
 @app.get("/api/mail")
@@ -819,12 +884,40 @@ def api_job_ai_match(job_id: int):
     return jsonify({"id": job_id, **result})
 
 
+@app.get("/api/jobs/<int:job_id>/reread")
+def api_job_reread(job_id: int):
+    """The posting to reread before applying, plus similar postings already
+    applied to (or at the same company) and the lines only this one has."""
+    from . import reread
+    with Database() as d:
+        row = d.jobs.get(job_id)
+        if not row:
+            return jsonify({"error": f"no listing with id {job_id}"}), 404
+        previous = d.conn.execute(
+            "SELECT id, title, company, status, applied_at, description FROM jobs "
+            "WHERE id != ? AND description IS NOT NULL AND description != '' "
+            "AND (applied_at IS NOT NULL OR status IN ('applied', 'interviewing', 'offer') "
+            "OR lower(trim(company)) = lower(trim(?)))",
+            (job_id, row["company"] or "")).fetchall()
+    job = row_to_dict(row)
+    return jsonify({"id": job_id, "title": job["title"], "company": job["company"],
+                    "description": job["description"] or "",
+                    "similar": reread.compare(job, [row_to_dict(r) for r in previous])
+                    if job["description"] else []})
+
+
 @app.post("/api/jobs/<int:job_id>/apply")
 def api_job_apply(job_id: int):
     with Database() as d:
         row = d.jobs.get(job_id)
-    if not row:
-        return jsonify({"error": f"no listing with id {job_id}"}), 404
+        if not row:
+            return jsonify({"error": f"no listing with id {job_id}"}), 404
+        # Every application starts with a reread of the posting (the dashboard's
+        # reread step sends this once the user has gone through it).
+        if (request.get_json(silent=True) or {}).get("reread") is not True:
+            return jsonify({"error": "Reread the job description first.", "needs_reread": True}), 400
+        d.jobs.add_note(job_id, "Reread the job description before applying.")
+        d.commit()
     # Fire-and-forget: opens its own browser window for the human to review
     # and submit. Never blocks the web request — this can run for minutes.
     subprocess.Popen([*JOBAGENT, "apply", str(job_id)], cwd=str(ROOT))

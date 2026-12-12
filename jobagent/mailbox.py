@@ -241,9 +241,13 @@ def check(d, config: dict, days: int = 14) -> dict:
     s = load()
     if not s:
         raise MailError("not_set_up")
+    from . import llm
+
+    ai = llm.load_settings()
+    ai = ai if ai and ai["read_emails"] else None
     imap = _connect(s)
     result = {"emails": 0, "imported": 0, "added": 0, "duplicates": 0, "trashed": 0,
-              "unrecognised": [], "listings": []}
+              "unrecognised": [], "listings": [], "read_by_ai": 0, "ai_error": None}
     try:
         if imap.select("INBOX")[0] != "OK":
             raise MailError("mailbox_error")
@@ -258,7 +262,13 @@ def check(d, config: dict, days: int = 14) -> dict:
             if raw is None:
                 continue
             result["emails"] += 1
-            r = alerts.add_listings(d, config, alerts.parse_message(raw))
+            try:
+                jobs, by_ai = alerts.read_email(raw, ai)
+            except llm.LLMError as e:  # e.g. out of credit: stop asking, keep reading
+                result["ai_error"] = llm.message(e.code, ai["provider"])
+                ai, jobs, by_ai = None, [], False
+            r = alerts.add_listings(d, config, jobs)
+            result["read_by_ai"] += by_ai and bool(r["found"])
             if not r["found"]:
                 subject = email.message_from_bytes(raw, policy=email.policy.default)["subject"]
                 result["unrecognised"].append(str(subject or "(no subject)")[:150])

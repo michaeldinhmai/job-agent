@@ -296,5 +296,40 @@ def funnel_counts_interviews_that_ended_in_rejection(client):
     assert sum(g["applied"] for g in data["by_score"]) == 2
 
 
+# ---------- reread before applying ----------
+
+JD_A = ("We need a support lead. You will run a team of 5 agents. Experience with Zendesk is required. "
+        "You will report weekly metrics to the director.")
+JD_B = ("We need a support lead. You will run a team of 5 agents. Experience with Salesforce is required. "
+        "You will report weekly metrics to the director.")
+
+
+@check
+@sandbox
+def apply_needs_a_reread_and_points_out_differences(client):
+    old = client.post("/api/jobs", json={"title": "Support Lead", "company": "Acme",
+                                         "url": "https://x.test/a", "description": JD_B}).get_json()["id"]
+    client.post(f"/api/jobs/{old}/status", json={"status": "applied"})
+    new = client.post("/api/jobs", json={"title": "Support Lead", "company": "Other Co",
+                                         "url": "https://x.test/b", "description": JD_A}).get_json()["id"]
+
+    r = client.get(f"/api/jobs/{new}/reread").get_json()
+    assert r["description"] == JD_A and [s["id"] for s in r["similar"]] == [old], r
+    assert r["similar"][0]["only_here"] == ["Experience with Zendesk is required."], r["similar"]
+
+    launched = []
+    real = webapp.subprocess.Popen
+    webapp.subprocess.Popen = lambda *a, **k: launched.append(a)
+    try:
+        r = client.post(f"/api/jobs/{new}/apply")
+        assert r.status_code == 400 and r.get_json()["needs_reread"] is True and not launched
+        r = client.post(f"/api/jobs/{new}/apply", json={"reread": True})
+        assert r.status_code == 200 and len(launched) == 1, r.get_json()
+    finally:
+        webapp.subprocess.Popen = real
+    notes = client.get(f"/api/jobs/{new}/timeline").get_json()
+    assert any("Reread the job description" in (n.get("text") or n.get("note") or "") for n in notes), notes
+
+
 if __name__ == "__main__":
     main()
