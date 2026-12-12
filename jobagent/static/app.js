@@ -943,6 +943,7 @@ async function loadSettings() {
     `<span id="settings-output" class="action-output"></span></div>`;
   loadSuggestions();
   loadBoardFinder();
+  loadTitleSuggester();
   loadResumeUpload();
   loadMailSettings();
   return s;
@@ -1109,6 +1110,92 @@ async function loadMailSettings() {
   });
 }
 
+// ---------- job titles from your resume ----------
+// "Suggest titles from my resume": with an AI key the provider suggests
+// titles, each with the resume line it's based on, and the user ticks which
+// to add. Without a key it copies a prompt to paste into claude.ai or
+// chatgpt.com. Either way, nothing is saved until the user saves.
+function titleSuggester(box, addTitles) {
+  box.innerHTML = `<button type="button" class="ts-go">Suggest titles from my resume</button>
+    <div class="ts-out"></div>`;
+  const out = box.querySelector(".ts-out");
+  const uploadThen = retry => {
+    out.innerHTML = `<div class="ts-upload"><small>Upload your resume (Word, .docx) first:</small>
+      <input type="file" accept=".docx"> <small class="ts-status"></small></div>`;
+    out.querySelector("input").addEventListener("change", async e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const form = new FormData();
+      form.append("file", file);
+      out.querySelector(".ts-status").textContent = "Uploading…";
+      const res = await fetch("/api/resume", { method: "POST", body: form });
+      const data = await res.json();
+      if (!res.ok) { out.querySelector(".ts-status").textContent = data.error; return; }
+      retry();
+    });
+  };
+  const copyPrompt = async () => {
+    const data = await (await fetch("/api/ai/title-prompt")).json();
+    let copied = false;
+    try { await navigator.clipboard.writeText(data.prompt); copied = true; } catch (e) { /* copy by hand */ }
+    out.innerHTML = `<div class="ai-option"><b>${copied ? "Prompt copied." : "Copy this prompt."}</b>
+      <small>Paste it into a new chat at <a href="https://claude.ai/new" target="_blank" rel="noopener">claude.ai</a>
+        or <a href="https://chatgpt.com/" target="_blank" rel="noopener">chatgpt.com</a>, then add the titles you like above.
+        ${data.includes_resume ? "" : "Your resume isn't uploaded, so paste its text where the prompt says."}</small>
+      <textarea class="ai-prompt" rows="6" readonly>${escapeHtml(data.prompt)}</textarea></div>`;
+  };
+  const suggest = async () => {
+    out.innerHTML = "<small>Reading your resume…</small>";
+    const res = await fetch("/api/ai/title-suggestions", { method: "POST" });
+    const data = await res.json();
+    if (data.needs_resume) return uploadThen(suggest);
+    if (data.needs_key) {
+      out.innerHTML = `<div class="ai-option"><small>No AI key is set up. You can still get suggestions from your own
+        Claude or ChatGPT chat: copy a prompt with your resume and paste it there.</small>
+        <div class="mail-row"><button type="button" class="ts-copy">Copy prompt</button>
+          <button type="button" class="ts-upload-first link-button">Upload my resume first</button></div></div>`;
+      out.querySelector(".ts-copy").addEventListener("click", copyPrompt);
+      out.querySelector(".ts-upload-first").addEventListener("click", () => uploadThen(copyPrompt));
+      return;
+    }
+    if (!res.ok) { out.innerHTML = `<small class="field-error">${escapeHtml(data.error)}</small>`; return; }
+    if (!data.titles.length) { out.innerHTML = "<small>No suggestions this time. Try again.</small>"; return; }
+    out.innerHTML = `<div class="ts-list">${data.titles.map((s, i) => `
+        <label class="ts-item"><input type="checkbox" data-i="${i}" ${s.fit === "close" ? "checked" : ""}>
+          <span><b>${escapeHtml(s.title)}</b> <span class="ts-tag ${s.fit}">${s.fit === "close" ? "Close fit" : "Next step"}</span>
+            <small>${escapeHtml(s.why)}<br>From your resume: “${escapeHtml(s.evidence)}”</small></span></label>`).join("")}</div>
+      <button type="button" class="primary ts-add">Add selected titles</button>
+      <small class="hint">Your resume was sent to the AI provider to make these suggestions.</small>`;
+    out.querySelector(".ts-add").addEventListener("click", () => {
+      const picked = [...out.querySelectorAll("input:checked")].map(c => data.titles[c.dataset.i].title);
+      const added = addTitles(picked);
+      const already = picked.length - added;
+      out.innerHTML = `<small>Added ${added} title${added === 1 ? "" : "s"}` +
+        (already ? ` (${already} already in your list)` : "") + ".</small>";
+    });
+  };
+  box.querySelector(".ts-go").addEventListener("click", suggest);
+}
+
+// Adds titles to a one-per-line textarea, skipping ones already there.
+// Returns how many were added.
+function addTitleLines(area, titles) {
+  const lines = area.value.split("\n").map(s => s.trim()).filter(Boolean);
+  const before = lines.length;
+  for (const title of titles) if (!lines.some(l => l.toLowerCase() === title.toLowerCase())) lines.push(title);
+  area.value = lines.join("\n");
+  return lines.length - before;
+}
+
+function loadTitleSuggester() {
+  const idx = settingsFields.findIndex(f => f.file === "config" && f.path === "titles.include");
+  const setting = document.getElementById(`setting-${idx}`)?.closest(".setting");
+  if (!setting) return;
+  setting.insertAdjacentHTML("beforeend", `<div class="title-suggester"></div>`);
+  titleSuggester(setting.querySelector(".title-suggester"),
+    titles => addTitleLines(document.getElementById(`setting-${idx}`), titles));
+}
+
 // ---------- first-run setup wizard ----------
 // Four short steps instead of the whole Settings page: what job, where,
 // which companies, and (optionally) about you. It saves through the same
@@ -1130,7 +1217,8 @@ function showSetupWizard() {
           <small id="wz-suggest-status"></small></div></div>
       <div class="field"><label for="wz-titles">What job titles are you looking for?</label>
         <textarea id="wz-titles" rows="4" placeholder="One per line, e.g.&#10;Customer Success Manager&#10;Account Manager">${escapeHtml((field("titles.include").value || []).join("\n"))}</textarea>
-        <small>A listing shows up if its title contains one of these. Shorter is broader: "analyst" finds more than "senior data analyst".</small></div>
+        <small>A listing shows up if its title contains one of these. Shorter is broader: "analyst" finds more than "senior data analyst".</small>
+        <div id="wz-titles-suggester" class="title-suggester"></div></div>
       <div class="field"><label for="wz-exclude">Any titles to skip? (optional)</label>
         <input id="wz-exclude" type="text" placeholder="e.g. intern, director" value="${escapeHtml((field("titles.exclude").value || []).join(", "))}"></div>
     </div>
@@ -1177,6 +1265,7 @@ function showSetupWizard() {
   const splitList = s => s.split(/[\n,]/).map(x => x.trim()).filter(Boolean);
   let step = 0;
   let suggestedKeywords = null;  // keyword weights and blocks from AI, saved with the rest
+  titleSuggester($("wz-titles-suggester"), titles => addTitleLines($("wz-titles"), titles));
 
   fetch("/api/llm").then(r => r.json()).then(ai => {
     if (!ai.configured || !$("wz-describe")) return;

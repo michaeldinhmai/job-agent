@@ -747,6 +747,32 @@ def api_llm_read_emails():
     return jsonify(llm.public_settings())
 
 
+@app.post("/api/ai/title-suggestions")
+def api_ai_title_suggestions():
+    """Job titles that fit the saved resume, each with the resume line it's
+    based on. Not saved: the user picks which to add."""
+    from . import llm
+    settings = llm.load_settings()
+    if not settings:
+        return jsonify({"error": "No API key set up.", "needs_key": True}), 400
+    resume_text, err_msg = _resume_text()
+    if err_msg:
+        return jsonify({"error": "Upload your resume first.", "needs_resume": True}), 400
+    try:
+        return jsonify(llm.suggest_titles(resume_text, settings))
+    except llm.LLMError as e:
+        return jsonify({"error": llm.message(e.code, settings["provider"])}), 502
+
+
+@app.get("/api/ai/title-prompt")
+def api_ai_title_prompt():
+    """The no-key path: a prompt with the resume to paste into a chat."""
+    from . import llm
+    resume_text, _ = _resume_text()
+    return jsonify({"prompt": llm.build_titles_prompt(resume_text, for_chat=True),
+                    "includes_resume": resume_text is not None})
+
+
 @app.post("/api/ai/search-suggestions")
 def api_ai_search_suggestions():
     """Search settings suggested from a sentence. Not saved: the user reviews them."""

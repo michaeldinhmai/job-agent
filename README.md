@@ -73,7 +73,9 @@ optionally your city), which companies (type a name and job-agent finds its
 job board), and your name and email for pre-filling applications. Then it
 fetches your first listings. With an AI key saved, the first step also lets
 you describe the job you want in a sentence and fills in the answers for you
-to check. You can skip the setup and use the **Settings** tab, which has
+to check, and **Suggest titles from my resume** lists titles that fit your
+resume, each with the resume line it's based on (without a key, it gives you
+a prompt to paste into claude.ai or chatgpt.com). You can skip the setup and use the **Settings** tab, which has
 every option:
 
 1. **Search:** enter the job titles you want (one per line). Optionally add

@@ -143,6 +143,14 @@ shows its last four characters. To remove it, open any listing, click
   looking for in your own words. **Fill in for me** suggests job titles,
   words to rank higher or lower, and locations. Check and edit them before
   saving; nothing is saved until you click **Save and find jobs**.
+- **Suggest job titles from your resume.** Under the job titles (in setup and
+  in Settings), **Suggest titles from my resume** lists 5 to 8 titles: close
+  fits for what you already do, and realistic next steps. Each says why and
+  quotes the line of your resume it's based on; a suggestion that cites
+  something not on your resume is dropped. Tick the ones you want and click
+  **Add selected titles**. Without an API key, the same button offers
+  **Copy prompt**: paste it into claude.ai or chatgpt.com and add the titles
+  you like yourself.
 - **Read job emails job-agent doesn't recognise.** In **Settings > Job-alert
   emails**, tick **Use AI to read job emails job-agent doesn't recognise**.
   Alerts from other job sites and company newsletters then turn into
@@ -154,7 +162,8 @@ shows its last four characters. To remove it, open any listing, click
 **What gets sent to the AI provider?**
 Only what each feature needs, to whichever provider you chose, and only when
 you use it: the job description and your resume text for **AI summary &
-resume match**; the sentence you wrote for **Fill in for me**; and, if you
+resume match**; your resume text for **Suggest titles from my resume**; the
+sentence you wrote for **Fill in for me**; and, if you
 ticked the email option, the alert emails job-agent couldn't read itself.
 Emails from LinkedIn, Indeed, Glassdoor and ZipRecruiter are always read on
 your computer.

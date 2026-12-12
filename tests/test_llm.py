@@ -421,5 +421,52 @@ def search_suggestions_endpoint_needs_a_key_and_a_description(client, jid):
     assert r.status_code == 200 and r.get_json()["titles.include"] == ["Support"]
 
 
+# ---------- job titles from the resume ----------
+
+TITLES_REPLY = {"titles": [
+    {"title": "Support Team Lead", "fit": "close",
+     "evidence": "Managed a team of 5 support agents", "why": "You already lead a support team."},
+    {"title": "support team lead", "fit": "close",  # duplicate, different case
+     "evidence": "Managed a team of 5 support agents", "why": "dup"},
+    {"title": "Customer Success Manager", "fit": "next_step",
+     "evidence": "weekly reporting in Excel for 40 client accounts", "why": "You report on client accounts."},
+    {"title": "Data Engineer", "fit": "next_step",
+     "evidence": "Built Spark pipelines on AWS", "why": "invented"},  # not on the resume
+]}
+
+
+@check
+def title_suggestions_need_real_resume_evidence():
+    seen = {}
+    out = with_fake(TITLES_REPLY, lambda: llm.suggest_titles(RESUME, AI), seen)
+    assert seen["name"] == "job_titles" and "<resume>\nJane Doe" in seen["prompt"]
+    assert [t["title"] for t in out["titles"]] == ["Support Team Lead", "Customer Success Manager"], out
+    assert [t["fit"] for t in out["titles"]] == ["close", "next_step"]
+    assert out["dropped"] == 1
+
+
+@check
+@sandbox
+def title_suggestion_endpoints(client, jid):
+    r = client.post("/api/ai/title-suggestions")
+    assert r.status_code == 400 and r.get_json()["needs_key"] is True
+    prompt = client.get("/api/ai/title-prompt").get_json()
+    assert prompt["includes_resume"] is True and "Managed a team of 5" in prompt["prompt"]
+    assert "Answer with a list" in prompt["prompt"]
+
+    client.put("/api/llm", json={"provider": "anthropic", "api_key": KEY})
+    r = with_fake(TITLES_REPLY, lambda: client.post("/api/ai/title-suggestions"))
+    assert r.status_code == 200 and len(r.get_json()["titles"]) == 2, r.get_json()
+
+    real = webapp._resume_text
+    webapp._resume_text = lambda: (None, "Resume file not found. Set the resume path in Settings.")
+    try:
+        r = client.post("/api/ai/title-suggestions")
+        assert r.status_code == 400 and r.get_json()["needs_resume"] is True
+        assert client.get("/api/ai/title-prompt").get_json()["includes_resume"] is False
+    finally:
+        webapp._resume_text = real
+
+
 if __name__ == "__main__":
     main()

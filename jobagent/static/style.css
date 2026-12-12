@@ -227,7 +227,7 @@ tbody tr:last-child td { border-bottom: none; }
 .modal .reasons { font-size: 0.78rem; color: var(--text-dim); background: var(--bg); padding: 0.6rem; border-radius: 6px; }
 
 /* ---------- settings ---------- */
-.hidden { display: none; }
+.hidden { display: none !important; }
 .action-output.warn { color: #b45309; }
 .setup-banner {
   margin: 1rem 1.5rem 0;
@@ -378,3 +378,16 @@ tbody tr:last-child td { border-bottom: none; }
 .modal .field label.reread-confirm { text-transform: none; letter-spacing: normal; font-size: 0.95rem; color: var(--text); display: flex; gap: 0.4rem; align-items: center; margin: 0.6rem 0; }
 .modal .field label.reread-confirm input { width: auto; flex: none; margin: 0; }
 #reread-go:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* ---------- job titles from your resume ---------- */
+.title-suggester { margin-top: 0.4rem; }
+.ts-out { margin-top: 0.4rem; }
+.ts-list { display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 0.5rem; }
+.modal .field label.ts-item, .ts-item { display: flex; gap: 0.5rem; align-items: flex-start; text-transform: none;
+  letter-spacing: normal; font-size: 0.9rem; color: var(--text); cursor: pointer; }
+.ts-item input, .modal .field .ts-item input { width: auto; flex: none; margin-top: 0.2rem; }
+.ts-item > span { flex: 1; min-width: 0; }
+.ts-out .hint { display: block; margin-top: 0.3rem; }
+.ts-item small { display: block; color: var(--text-dim); }
+.ts-tag { font-size: 0.72rem; border-radius: 999px; padding: 0.05rem 0.45rem; border: 1px solid var(--border); }
+.ts-tag.close { border-color: var(--accent); }
