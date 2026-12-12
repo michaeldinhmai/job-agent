@@ -309,8 +309,12 @@ function showImportEmailForm() {
     const t = data.reduce((a, r) => ({ found: a.found + r.found, added: a.added + r.added, dup: a.dup + r.duplicates }),
                           { found: 0, added: 0, dup: 0 });
     const missed = data.filter(r => r.found === 0).length;
+    const byAi = data.filter(r => r.read_by_ai).length;
+    const aiError = data.map(r => r.ai_error).find(Boolean);
     box.innerHTML = `<div class="reasons">${t.added} new listing(s) added, ${t.dup} you already had.
-      ${missed ? `<br>${missed} email(s) had no job listings job-agent recognises.` : ""}</div>
+      ${byAi ? `<br>${byAi} email(s) were read by AI: check the jobs it added.` : ""}
+      ${missed ? `<br>${missed} email(s) had no job listings job-agent recognises.` : ""}
+      ${aiError ? `<br>AI couldn't read them: ${escapeHtml(aiError)}` : ""}</div>
       <ul>${data.flatMap(r => r.listings).map(j => `<li>${escapeHtml(j.title)} @ ${escapeHtml(j.company || "?")}</li>`).join("")}</ul>`;
     loadJobs(); loadSummary(); loadFilterOptions();
   });
@@ -604,7 +608,9 @@ function mailSummary(r) {
   return `${r.added} new listing(s) added from ${r.imported} alert email(s)` +
     (r.duplicates ? `, ${r.duplicates} you already had` : "") + "." +
     (r.trashed ? ` ${r.trashed} email(s) moved to Trash.` : "") +
-    (r.unrecognised.length ? ` ${r.unrecognised.length} email(s) left in your inbox.` : "");
+    (r.unrecognised.length ? ` ${r.unrecognised.length} email(s) left in your inbox.` : "") +
+    (r.read_by_ai ? ` ${r.read_by_ai} email(s) were read by AI.` : "") +
+    (r.ai_error ? ` AI couldn't read the rest: ${r.ai_error}` : "");
 }
 
 // Top-bar Check email: sweeps the connected mailbox, or takes the user to
@@ -961,7 +967,22 @@ async function loadMailSettings() {
   document.getElementById("mail-settings")?.remove();
   actions.insertAdjacentHTML("beforebegin", `<fieldset id="mail-settings"><legend>Job-alert emails</legend></fieldset>`);
   const box = document.getElementById("mail-settings");
-  const mail = await (await fetch("/api/mail")).json();
+  const [mail, ai] = await Promise.all([fetch("/api/mail").then(r => r.json()), fetch("/api/llm").then(r => r.json())]);
+  // Opt-in: AI reads alert emails job-agent doesn't recognise (only with an AI key).
+  const aiRow = () => {
+    if (!ai.configured) return;
+    box.insertAdjacentHTML("beforeend", `
+      <div class="setting"><label class="checkbox-label"><input type="checkbox" id="mail-ai" ${ai.read_emails ? "checked" : ""}>
+        Use AI (${escapeHtml(ai.label)}) to read job emails job-agent doesn't recognise</label>
+        <small>For alerts from other job sites or company newsletters. Only those emails are sent to ${escapeHtml(ai.label)};
+          ones from LinkedIn, Indeed, Glassdoor and ZipRecruiter are read on this computer as usual.</small></div>`);
+    document.getElementById("mail-ai").addEventListener("change", async e => {
+      const res = await fetch("/api/llm/read-emails", {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: e.target.checked }),
+      });
+      if (!res.ok) { e.target.checked = !e.target.checked; alert((await res.json()).error); }
+    });
+  };
   const intro = `<p class="hint">Get job alerts by email from LinkedIn, Indeed, Glassdoor or ZipRecruiter?
     Connect your email and job-agent adds those jobs for you: when you click <b>Check email now</b>,
     and every morning if the daily schedule is on.</p>`;
@@ -977,6 +998,7 @@ async function loadMailSettings() {
         </div>
         <div id="mail-result" class="action-output"></div>
       </div>`);
+    aiRow();
     document.getElementById("mail-check").addEventListener("click", async e => {
       const out = document.getElementById("mail-result");
       e.target.disabled = true;
@@ -1010,6 +1032,7 @@ async function loadMailSettings() {
       Move alert emails to Trash after their jobs are added</label>
     <div class="mail-row"><button type="button" class="primary" id="mail-connect">Connect</button>
       <span id="mail-status" class="action-output"></span></div>`);
+  aiRow();
   box.querySelectorAll("input").forEach(i => i.addEventListener("keydown", e => {
     if (e.key === "Enter") e.preventDefault();  // don't submit the settings form
   }));
@@ -1056,6 +1079,10 @@ function showSetupWizard() {
     <ol class="wizard-steps"><li class="active">Job</li><li>Where</li><li>Companies</li><li>You</li></ol>
 
     <div class="wizard-step" data-step="0">
+      <div id="wz-describe" class="field hidden"><label for="wz-description">Describe the job you want, in your own words</label>
+        <textarea id="wz-description" rows="3" placeholder="e.g. I've done IT support for 6 years and want a customer-facing tech role, remote or near Chicago. Not management."></textarea>
+        <div class="mail-row"><button type="button" id="wz-suggest">Fill in for me</button>
+          <small id="wz-suggest-status"></small></div></div>
       <div class="field"><label for="wz-titles">What job titles are you looking for?</label>
         <textarea id="wz-titles" rows="4" placeholder="One per line, e.g.&#10;Customer Success Manager&#10;Account Manager">${escapeHtml((field("titles.include").value || []).join("\n"))}</textarea>
         <small>A listing shows up if its title contains one of these. Shorter is broader: "analyst" finds more than "senior data analyst".</small></div>
@@ -1104,6 +1131,36 @@ function showSetupWizard() {
   const $ = id => document.getElementById(id);
   const splitList = s => s.split(/[\n,]/).map(x => x.trim()).filter(Boolean);
   let step = 0;
+  let suggestedKeywords = null;  // keyword weights and blocks from AI, saved with the rest
+
+  fetch("/api/llm").then(r => r.json()).then(ai => {
+    if (!ai.configured || !$("wz-describe")) return;
+    $("wz-describe").classList.remove("hidden");
+    $("wz-suggest").textContent = `Fill in for me (uses ${ai.label})`;
+  });
+  $("wz-suggest").addEventListener("click", async () => {
+    const status = $("wz-suggest-status");
+    $("wz-suggest").disabled = true;
+    status.className = ""; status.textContent = "Thinking…";
+    try {
+      const res = await fetch("/api/ai/search-suggestions", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ description: $("wz-description").value }),
+      });
+      const s = await res.json();
+      if (!res.ok) { status.className = "field-error"; status.textContent = s.error; return; }
+      $("wz-titles").value = s["titles.include"].join("\n");
+      $("wz-exclude").value = s["titles.exclude"].join(", ");
+      $("wz-us").checked = s["locations.united_states_only"];
+      $("wz-cities").value = s["locations.local_cities"].join(", ");
+      suggestedKeywords = { "keywords.boost": s["keywords.boost"], "keywords.block": s["keywords.block"] };
+      const words = Object.entries(s["keywords.boost"]).map(([k, w]) => `${k} ${w > 0 ? "+" : ""}${w}`);
+      status.textContent = "Filled in below and in the next step: check and edit before saving." +
+        (words.length ? ` Ranking words: ${words.join(", ")}.` : "");
+    } finally {
+      $("wz-suggest").disabled = false;
+    }
+  });
 
   const renderAdded = () => {
     const chips = Object.entries(boards).flatMap(([ats, slugs]) => [...slugs].map(slug =>
@@ -1161,6 +1218,7 @@ function showSetupWizard() {
       "locations.united_states_only": $("wz-us").checked,
       "locations.local_cities": splitList($("wz-cities").value),
       "sources.remoteok": $("wz-remoteok").checked,
+      ...(suggestedKeywords || {}),
     };
     for (const [ats, slugs] of Object.entries(boards)) config["sources." + ats] = [...slugs];
     const profile = { "name.first": $("wz-first").value.trim(), "name.last": $("wz-last").value.trim(),

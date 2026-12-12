@@ -297,5 +297,129 @@ def match_with_key_returns_grounded_result_and_maps_errors_to_502(client, jid):
     assert r.status_code == 502 and "rate limit" in r.get_json()["error"]
 
 
+# ---------- describe your search, and reading unknown alert emails ----------
+
+def fake_provider(reply, seen=None):
+    """Replace the Claude caller with one that returns `reply` as JSON."""
+    def call(api_key, model, prompt, schema, name):
+        if seen is not None:
+            seen.update(prompt=prompt, schema=schema, name=name)
+        return json.dumps(reply)
+    return call
+
+
+def with_fake(reply, fn, seen=None):
+    real = llm._CALLERS["anthropic"]
+    llm._CALLERS["anthropic"] = fake_provider(reply, seen)
+    try:
+        return fn()
+    finally:
+        llm._CALLERS["anthropic"] = real
+
+
+AI = {"provider": "anthropic", "api_key": KEY, "model": "claude-opus-5-5", "read_emails": True}
+
+
+@check
+def search_suggestions_are_cleaned_and_weights_kept_small():
+    reply = {"titles_include": ["Support Engineer", "support engineer", "  Technical  Account Manager "],
+             "titles_exclude": ["intern"], "keywords_boost": [
+                 {"keyword": "SaaS", "weight": 9}, {"keyword": "senior", "weight": -7},
+                 {"keyword": "zero", "weight": 0}],
+             "keywords_block": [], "united_states_only": True, "local_cities": ["Chicago"]}
+    seen = {}
+    out = with_fake(reply, lambda: llm.suggest_search("IT support, want customer-facing tech, Chicago", AI), seen)
+    assert seen["name"] == "search_settings" and seen["schema"] is llm.SEARCH_SCHEMA
+    assert "<description>\nIT support" in seen["prompt"]
+    assert out["titles.include"] == ["Support Engineer", "Technical Account Manager"], out
+    assert out["keywords.boost"] == {"SaaS": 3, "senior": -3}, out
+    assert out["locations.local_cities"] == ["Chicago"] and out["locations.united_states_only"] is True
+
+
+ODD_EMAIL = """<html><body>
+<h2>New jobs for you this week</h2>
+<p><a href="https://careers.example-co.test/jobs/123?utm_source=mail&amp;auth_token=SECRET&amp;id=123">Support Analyst</a></p>
+<p>Example Co &middot; Denver, CO</p>
+<p><a href="https://click.mailer.test/ls/click?upn=SECRET2">Customer Success Specialist</a></p>
+<p>Other Co</p>
+<p><a href="https://example.test/unsubscribe?u=SECRET3">Unsubscribe</a></p>
+</body></html>"""
+
+
+@check
+def ai_email_reading_keeps_only_jobs_in_the_email_and_strips_tokens():
+    from jobagent import alerts
+
+    assert alerts.parse_message(ODD_EMAIL) == []  # not a known sender
+    reply = {"jobs": [
+        {"title": "Support Analyst", "company": "Example Co", "location": "Denver, CO", "link": 0},
+        {"title": "Customer Success Specialist", "company": "Invented Inc", "location": "", "link": 1},
+        {"title": "Chief Wizard", "company": "Example Co", "location": "", "link": 0},  # not in the email
+    ]}
+    seen = {}
+    jobs, by_ai = with_fake(reply, lambda: alerts.read_email(ODD_EMAIL, AI), seen)
+    assert by_ai is True and seen["name"] == "email_jobs"
+    assert "[link 0]" in seen["prompt"] and "0: https://careers.example-co.test" in seen["prompt"]
+    assert [j["title"] for j in jobs] == ["Support Analyst", "Customer Success Specialist"], jobs
+    first, second = jobs
+    assert first["url"] == "https://careers.example-co.test/jobs/123?id=123", first["url"]
+    assert first["company"] == "Example Co" and first["location"] == "Denver, CO"
+    assert second["company"] is None  # the model's company wasn't in the email
+    assert second["url"].startswith("https://www.google.com/search?q=Customer+Success+Specialist")
+    assert "SECRET" not in json.dumps(jobs)
+    assert all(j["source"] == "email-ai" for j in jobs)
+
+    # Without AI settings, nothing is sent anywhere.
+    assert alerts.read_email(ODD_EMAIL, None) == ([], False)
+
+
+@check
+def clean_link_keeps_job_ids_and_drops_tokens_and_redirects():
+    from jobagent.alerts import clean_link
+    assert clean_link("https://jobs.example.test/p/9?gh_jid=55&token=abc&email=a%40b.c") == \
+        "https://jobs.example.test/p/9?gh_jid=55"
+    assert clean_link("https://links.news.test/a/b?x=1") is None
+    assert clean_link("https://u123.ct.sendgrid.net/ls/click?upn=abc") is None
+    assert clean_link("javascript:alert(1)") is None
+    assert clean_link("https://www.linkedin.com/comm/jobs/view/3912345678/?trk=x") == \
+        "https://www.linkedin.com/jobs/view/3912345678/"
+
+
+@check
+@sandbox
+def reading_emails_with_ai_is_opt_in(client, jid):
+    assert client.put("/api/llm/read-emails", json={"on": True}).status_code == 400  # no key yet
+    client.put("/api/llm", json={"provider": "anthropic", "api_key": KEY})
+    assert client.get("/api/llm").get_json()["read_emails"] is False
+    reply = {"jobs": [{"title": "Support Analyst", "company": "Example Co", "location": "", "link": 0}]}
+
+    def importing():
+        return client.post("/api/import-email", json={"emails": [ODD_EMAIL]}).get_json()[0]
+    off = with_fake(reply, importing)
+    assert off["found"] == 0 and off["read_by_ai"] is False, off
+
+    assert client.put("/api/llm/read-emails", json={"on": "yes"}).status_code == 400
+    assert client.put("/api/llm/read-emails", json={"on": True}).get_json()["read_emails"] is True
+    on = with_fake(reply, importing)
+    assert on["added"] == 1 and on["read_by_ai"] is True, on
+    # Saving a new key keeps the choice.
+    client.put("/api/llm", json={"provider": "anthropic", "api_key": KEY + "x"})
+    assert client.get("/api/llm").get_json()["read_emails"] is True
+
+
+@check
+@sandbox
+def search_suggestions_endpoint_needs_a_key_and_a_description(client, jid):
+    assert client.post("/api/ai/search-suggestions", json={"description": "short"}).status_code == 400
+    r = client.post("/api/ai/search-suggestions", json={"description": "I want remote support jobs"})
+    assert r.status_code == 400 and "No API key" in r.get_json()["error"]
+    client.put("/api/llm", json={"provider": "anthropic", "api_key": KEY})
+    reply = {"titles_include": ["Support"], "titles_exclude": [], "keywords_boost": [],
+             "keywords_block": [], "united_states_only": True, "local_cities": []}
+    r = with_fake(reply, lambda: client.post("/api/ai/search-suggestions",
+                                             json={"description": "I want remote support jobs"}))
+    assert r.status_code == 200 and r.get_json()["titles.include"] == ["Support"]
+
+
 if __name__ == "__main__":
     main()

@@ -551,8 +551,19 @@ def api_import_email():
     config, err = _safe_load_config()
     if err:
         return err
+    from . import llm
+    ai = llm.load_settings()
+    ai = ai if ai and ai["read_emails"] else None
+    results = []
     with Database() as d:
-        results = [alerts.add_listings(d, config, alerts.parse_message(e)) for e in emails]
+        for e in emails:
+            try:
+                jobs, by_ai = alerts.read_email(e, ai)
+                ai_error = None
+            except llm.LLMError as exc:
+                jobs, by_ai, ai_error = [], False, llm.message(exc.code, ai["provider"])
+            results.append({**alerts.add_listings(d, config, jobs), "read_by_ai": by_ai,
+                            "ai_error": ai_error})
     return jsonify(results)
 
 
@@ -720,6 +731,34 @@ def api_llm_delete():
     from . import llm
     llm.forget_settings()
     return jsonify(llm.public_settings())
+
+
+@app.put("/api/llm/read-emails")
+def api_llm_read_emails():
+    """Opt in or out of AI reading alert emails the built-in reader can't."""
+    from . import llm
+    on = (request.get_json(silent=True) or {}).get("on")
+    if not isinstance(on, bool):
+        return jsonify({"error": "on must be true or false"}), 400
+    try:
+        llm.set_read_emails(on, _write_json_atomic)
+    except llm.LLMError as e:
+        return jsonify({"error": llm.message(e.code)}), 400
+    return jsonify(llm.public_settings())
+
+
+@app.post("/api/ai/search-suggestions")
+def api_ai_search_suggestions():
+    """Search settings suggested from a sentence. Not saved: the user reviews them."""
+    from . import llm
+    description = (request.get_json(silent=True) or {}).get("description")
+    if not isinstance(description, str) or len(description.strip()) < 10:
+        return jsonify({"error": "Describe the job you want in a sentence or two."}), 400
+    settings = llm.load_settings()
+    try:
+        return jsonify(llm.suggest_search(description, settings))
+    except llm.LLMError as e:
+        return jsonify({"error": llm.message(e.code, settings and settings["provider"])}), 400
 
 
 # ---------- job-alert emails from the user's mailbox ----------

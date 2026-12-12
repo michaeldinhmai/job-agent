@@ -120,7 +120,7 @@ sentences you approved in advance, and an automated test checks this on
 every change. AI suggestions are shown for you to consider; they're never
 written into your resume.
 
-## The AI summary feature
+## AI features
 
 **Do I need AI to use job-agent?**
 No. Everything works without it. The **AI summary & resume match** button
@@ -137,9 +137,27 @@ Keychain or the Linux keyring), never in a file. The dashboard only ever
 shows its last four characters. To remove it, open any listing, click
 **AI summary & resume match**, then **Forget API key**.
 
+**What else can AI do once a key is saved?**
+- **Describe your search in a sentence.** The first-run setup (and **Use the
+  quick setup instead** in Settings) shows a box where you write what you're
+  looking for in your own words. **Fill in for me** suggests job titles,
+  words to rank higher or lower, and locations. Check and edit them before
+  saving; nothing is saved until you click **Save and find jobs**.
+- **Read job emails job-agent doesn't recognise.** In **Settings > Job-alert
+  emails**, tick **Use AI to read job emails job-agent doesn't recognise**.
+  Alerts from other job sites and company newsletters then turn into
+  listings too. Only jobs whose title appears in the email are added, and
+  links are stripped of sign-in tokens. When a link only goes through an
+  email-tracking service, job-agent saves a web search for the job instead
+  of following it.
+
 **What gets sent to the AI provider?**
-The job description and your resume text, to whichever provider you chose,
-only when you click the button.
+Only what each feature needs, to whichever provider you chose, and only when
+you use it: the job description and your resume text for **AI summary &
+resume match**; the sentence you wrote for **Fill in for me**; and, if you
+ticked the email option, the alert emails job-agent couldn't read itself.
+Emails from LinkedIn, Indeed, Glassdoor and ZipRecruiter are always read on
+your computer.
 
 ## Privacy and your data
 

@@ -71,8 +71,10 @@ The dashboard runs at <http://127.0.0.1:5151>. On the first run a short
 setup asks four questions: the job titles you want, where (US-only, and
 optionally your city), which companies (type a name and job-agent finds its
 job board), and your name and email for pre-filling applications. Then it
-fetches your first listings. You can skip it and use the **Settings** tab,
-which has every option:
+fetches your first listings. With an AI key saved, the first step also lets
+you describe the job you want in a sentence and fills in the answers for you
+to check. You can skip the setup and use the **Settings** tab, which has
+every option:
 
 1. **Search:** enter the job titles you want (one per line). Optionally add
    keyword weights, words that should reject a listing, and companies to hide.
@@ -140,6 +142,11 @@ those sites; it reads only the emails you already receive.
   saved email files (Gmail: **⋮ → Download message**), or paste an email's
   source (**⋮ → Show original**).
 - **From the command line:** `python -m jobagent import-email alert.eml`.
+
+With an AI key saved (see Resume tools), you can also tick **Use AI to read
+job emails job-agent doesn't recognise** in Settings: alerts from other job
+sites and company newsletters become listings too. Only those emails are sent
+to the AI provider, and only jobs whose title appears in the email are added.
 
 Alerts include a title, company, location and link but no job description,
 so these listings are scored on title and location only. Links in alert
