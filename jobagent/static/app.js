@@ -3,8 +3,57 @@ const STATUSES = ["new", "shortlist", "applied", "interviewing", "offer", "ignor
 // ---------- tabs ----------
 function showTab(name) {
   document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelector(".tab-btn.active")?.scrollIntoView({ inline: "nearest", block: "nearest" });
   document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === name + "-tab"));
   if (name === "pipeline") loadPipeline();
+  if (name === "help") loadHelp();
+  history.replaceState(null, "", "#" + name);
+}
+// Links to a tab (the header's Help link, links inside Help answers).
+document.addEventListener("click", e => {
+  const a = e.target.closest("a[data-tab]");
+  if (!a) return;
+  e.preventDefault();
+  if (typeof closeModal === "function") closeModal();
+  showTab(a.dataset.tab);
+  window.scrollTo(0, 0);
+});
+
+// ---------- help ----------
+// Questions and answers from docs/FAQ.md, grouped by topic, searchable.
+let helpLoaded = false;
+async function loadHelp() {
+  if (helpLoaded) return;
+  helpLoaded = true;
+  const sections = await (await fetch("/api/help")).json();
+  document.getElementById("help-sections").innerHTML = sections.map(s =>
+    `<a href="#help-${s.id}" data-jump="${s.id}">${escapeHtml(s.title)}</a>`).join("");
+  document.getElementById("help-list").innerHTML = sections.map(s => `
+    <section class="help-section" id="help-${s.id}">
+      <h3>${escapeHtml(s.title)}</h3>
+      ${s.items.map(i => `<details class="help-item" data-text="${escapeHtml((i.q + " " + i.text).toLowerCase())}">
+        <summary>${escapeHtml(i.q)}</summary><div class="help-answer">${i.html}</div></details>`).join("")}
+    </section>`).join("");
+  document.querySelectorAll("[data-jump]").forEach(a => a.addEventListener("click", e => {
+    e.preventDefault();
+    document.getElementById("help-" + a.dataset.jump).scrollIntoView({ behavior: "smooth", block: "start" });
+  }));
+  document.getElementById("help-search").addEventListener("input", e => {
+    const words = e.target.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    document.querySelectorAll(".help-section").forEach(sec => {
+      let any = false;
+      sec.querySelectorAll(".help-item").forEach(item => {
+        const hit = words.every(w => item.dataset.text.includes(w));
+        item.classList.toggle("hidden", !hit);
+        item.open = words.length > 0 && hit;
+        any ||= hit; shown += hit;
+      });
+      sec.classList.toggle("hidden", !any);
+    });
+    document.getElementById("help-sections").classList.toggle("hidden", words.length > 0);
+    document.getElementById("help-empty").classList.toggle("hidden", shown > 0);
+  });
 }
 document.querySelectorAll(".tab-btn").forEach(btn => {
   btn.addEventListener("click", () => showTab(btn.dataset.tab));
@@ -846,7 +895,7 @@ async function runAction(name) {
     showActionOutput(action.describe(data.result), data.result.failed?.length ? "error" : "success");
   } else {
     showActionOutput(ACTION_ERRORS[data.error] ||
-      `Something went wrong while ${action.failed}. Try again in a minute; if it keeps happening, see FAQ & help.`, "error");
+      `Something went wrong while ${action.failed}. Try again in a minute; if it keeps happening, open the Help tab.`, "error");
   }
   loadSummary();
   loadJobs();
@@ -870,7 +919,7 @@ async function loadScheduleStatus() {
   el.textContent = r.enabled
     ? "Daily check: on" + (r.next_run ? `, next ${friendlyTime(r.next_run)}` : "")
     : "Daily check: off";
-  if (r.exists && r.last_run && !r.last_ok) el.textContent += " (last run didn't finish; see FAQ & help)";
+  if (r.exists && r.last_run && !r.last_ok) el.textContent += " (last run didn't finish; see Help)";
 }
 
 async function setSchedule(state) {
@@ -1582,6 +1631,13 @@ document.getElementById("settings-form").addEventListener("submit", async e => {
 });
 
 // ---------- init ----------
+// A tab named in the address (#help, #pipeline, ...) opens on load and when it changes.
+function tabFromAddress() {
+  const name = location.hash.slice(1);
+  if (document.querySelector(`.tab-btn[data-tab="${CSS.escape(name)}"]`)) showTab(name);
+}
+window.addEventListener("hashchange", tabFromAddress);
+tabFromAddress();
 // First run (no config.json/profile.json yet): open straight onto Settings.
 loadSettings().then(s => { if (!s.configured) { showTab("settings"); showSetupWizard(); } });
 loadSummary();

@@ -26,7 +26,7 @@ resume and job history stay in local files that are never committed.
 
 *Screenshots use fictional demo data.*
 
-Questions? See the [FAQ](docs/FAQ.md).
+Questions? Open the **Help** tab in the dashboard, or read the [FAQ](docs/FAQ.md).
 
 ## Quickstart
 

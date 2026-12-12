@@ -414,6 +414,13 @@ def index():
     return app.send_static_file("index.html")
 
 
+@app.get("/api/help")
+def api_help():
+    """The Help tab's questions and answers, from docs/FAQ.md."""
+    from . import help as faq
+    return jsonify(faq.load())
+
+
 @app.get("/api/status")
 def api_status():
     with Database() as d:
