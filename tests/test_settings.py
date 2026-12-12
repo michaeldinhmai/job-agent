@@ -131,5 +131,66 @@ def resume_upload_saves_docx_and_sets_the_path(tmp, client):
         webapp.RESUME_UPLOAD = real
 
 
+@check
+@with_temp_settings
+def tailored_resume_uses_only_approved_changes_to_real_lines(tmp, client):
+    from docx import Document
+
+    from jobagent import autotailor, resume
+    from jobagent.db import Database
+
+    base = tmp / "resume.docx"
+    doc = Document()
+    doc.add_paragraph("Jordan Example")
+    p = doc.add_paragraph("", style="List Bullet")
+    p.add_run("Managed a support team of 6 ").bold = True
+    p.add_run("and cut response time by 30%.")
+    doc.add_paragraph("Built weekly reports in Excel. Trained new hires.")
+    doc.save(base)
+    (tmp / "profile.json").write_text(json.dumps({"resume_path": str(base)}), encoding="utf-8")
+
+    real = webapp.Database, autotailor.TAILORED_DIR
+    webapp.Database = lambda *a, **k: Database(tmp / "t.db")
+    autotailor.TAILORED_DIR = tmp / "tailored"
+    try:
+        with Database(tmp / "t.db") as d:
+            jid = d.jobs.upsert({"source": "manual", "url": "https://x.test/1", "title": "Support Lead",
+                                 "company": "Acme Co", "location": None, "description": "d",
+                                 "posted_at": None})
+            d.commit()
+
+        def save(changes):
+            return client.post(f"/api/jobs/{jid}/tailored-resume", json={"changes": changes})
+
+        assert save([]).status_code == 400
+        r = save([{"original": "Ran a Kubernetes platform", "replacement": "x"}])
+        assert r.status_code == 400 and "Couldn't find" in r.get_json()["error"]
+        r = save([{"original": "Built weekly reports in Excel.", "replacement": "Built reports for 50 clients."}])
+        assert r.status_code == 400 and "50 isn't on your resume" in r.get_json()["error"], r.get_json()
+        assert not autotailor.TAILORED_DIR.exists() or not any(autotailor.TAILORED_DIR.iterdir())
+
+        r = save([
+            {"original": "Managed a support team of 6 and cut response time by 30%.",
+             "replacement": "Led a 6-person support team and cut response time by 30%."},
+            {"original": "Built weekly reports in Excel.", "replacement": "Reported weekly metrics in Excel."},
+        ])
+        assert r.status_code == 200, r.get_json()
+        out = autotailor.TAILORED_DIR / "1_Acme_Co.docx"
+        text = resume.read_docx(out)
+        assert "Led a 6-person support team and cut response time by 30%." in text, text
+        assert "Reported weekly metrics in Excel. Trained new hires." in text, text
+        assert "Managed a support team" not in text
+        tailored = Document(str(out))
+        assert tailored.paragraphs[1].style.name == "List Bullet"  # bullet kept
+        assert resume.read_docx(base).count("Managed a support team") == 1  # original untouched
+
+        with Database(tmp / "t.db") as d:
+            assert d.jobs.get(jid)["resume_path"] == str(out)
+        dl = client.get(f"/api/jobs/{jid}/tailored-resume")
+        assert dl.status_code == 200 and dl.data[:2] == b"PK"
+    finally:
+        webapp.Database, autotailor.TAILORED_DIR = real
+
+
 if __name__ == "__main__":
     main()

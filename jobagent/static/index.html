@@ -15,13 +15,17 @@
 </header>
 
 <div class="actions-bar">
-  <button id="action-ingest" title="Check the job boards in your settings for new listings">Find new jobs</button>
-  <button id="action-check-email" title="Add jobs from your job-alert emails (connect your email in Settings first)">Check email</button>
-  <button id="action-rescore" title="Score every saved job again after you change your search settings">Re-rank jobs</button>
-  <button id="action-digest" title="Find new jobs, check email, and save a summary of today's best matches">Run daily check now</button>
-  <span id="schedule-status" class="schedule-status">Daily check: …</span>
-  <button id="action-schedule-on">Turn on</button>
-  <button id="action-schedule-off">Turn off</button>
+  <div class="action-group">
+    <button id="action-ingest" class="primary" title="Check the job boards in your settings for new listings">Find new jobs</button>
+    <button id="action-check-email" title="Add jobs from your job-alert emails (connect your email in Settings first)">Check email</button>
+    <button id="action-rescore" title="Score every saved job again after you change your search settings">Re-rank jobs</button>
+    <button id="action-digest" title="Find new jobs, check email, and save a summary of today's best matches">Run daily check now</button>
+  </div>
+  <div class="action-group schedule">
+    <span id="schedule-status" class="schedule-status">Daily check: …</span>
+    <button id="action-schedule-on">Turn on</button>
+    <button id="action-schedule-off">Turn off</button>
+  </div>
   <span id="action-output" class="action-output"></span>
 </div>
 
@@ -60,7 +64,7 @@
   <table id="jobs-table">
     <thead>
       <tr>
-        <th>Match %</th><th>Title</th><th>Company</th><th>Location</th><th>Salary</th>
+        <th>Match</th><th>Title</th><th>Company</th><th>Location</th><th>Salary</th>
         <th>Status</th><th>Hiring mgr</th><th>Source</th><th></th>
       </tr>
     </thead>

@@ -238,10 +238,16 @@ run `python -m jobagent digest` from cron instead.
   **It never writes new wording.** Every word comes from your base resume or
   a sentence you approved, and a test enforces that. Tailored copies are
   deleted after 30 days, except the ones you applied with.
-- **AI summary & resume match (optional):** the **AI summary & resume match**
+- **AI match & tailor resume (optional):** the **AI match & tailor resume**
   button on a listing summarizes the posting, lists its must-haves and
   nice-to-haves, suggests rewordings of lines on your resume that match it,
   and names the gaps to prepare for. Nothing is set up until you click it.
+  To tailor, tick the rewordings you want (edit them first if you like) and
+  click **Save tailored resume**: job-agent saves a copy of your resume with
+  only those lines changed, attaches it when you apply to that job, and lets
+  you download it from the listing. Your original resume never changes. Only
+  lines that are on your resume can change, and a change can't add a number
+  your resume doesn't have.
   - *With an API key* (Claude or OpenAI): paste it when asked and the answer
     appears in the dashboard. A Claude or ChatGPT **subscription doesn't
     include an API key**; keys come from a separate pay-per-use developer
