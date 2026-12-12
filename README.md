@@ -71,8 +71,12 @@ The dashboard runs at <http://127.0.0.1:5151>. On the first run a short
 setup asks four questions: the job titles you want, where (US-only, and
 optionally your city), which companies (type a name and job-agent finds its
 job board), and your name and email for pre-filling applications. Then it
-fetches your first listings. You can skip it and use the **Settings** tab,
-which has every option:
+fetches your first listings. With an AI key saved, the first step also lets
+you describe the job you want in a sentence and fills in the answers for you
+to check, and **Suggest titles from my resume** lists titles that fit your
+resume, each with the resume line it's based on (without a key, it gives you
+a prompt to paste into claude.ai or chatgpt.com). You can skip the setup and use the **Settings** tab, which has
+every option:
 
 1. **Search:** enter the job titles you want (one per line). Optionally add
    keyword weights, words that should reject a listing, and companies to hide.
@@ -141,6 +145,11 @@ those sites; it reads only the emails you already receive.
   source (**⋮ → Show original**).
 - **From the command line:** `python -m jobagent import-email alert.eml`.
 
+With an AI key saved (see Resume tools), you can also tick **Use AI to read
+job emails job-agent doesn't recognise** in Settings: alerts from other job
+sites and company newsletters become listings too. Only those emails are sent
+to the AI provider, and only jobs whose title appears in the email are added.
+
 Alerts include a title, company, location and link but no job description,
 so these listings are scored on title and location only. Links in alert
 emails can carry a sign-in token for your account on the job site; job-agent
@@ -168,7 +177,14 @@ comments in [config.example.json](config.example.json).
 
 ## Applying
 
-Pick a listing and let job-agent fill in the form:
+Pick a listing and let job-agent fill in the form. In the dashboard, **Apply**
+first shows the job description again: scroll through it and tick **I've
+reread this posting** to start. If you've applied to a similar posting before,
+it points out the lines only this one has (highlighted in the description), so
+near-identical applications don't miss what this role asks for. The reread is
+noted in the listing's history.
+
+From the command line:
 
 ```bash
 python -m jobagent apply 42           # one listing (id from the dashboard or `list`)
