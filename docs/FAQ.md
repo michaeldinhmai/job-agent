@@ -35,7 +35,9 @@ instead**.
 **Why don't I see any jobs?**
 job-agent only searches the companies you add.
 1. Open [Settings](#settings) and go to **Sources**.
-2. Use **Find a company's job board** to add a few companies.
+2. Click **Find companies for me** (or paste a list of companies) under
+   **Find companies hiring for your titles**, or look up one company with
+   **Find a company's job board**.
 3. Click **Save settings**, then **Find new jobs** at the top.
 
 ## Finding jobs
@@ -61,6 +63,22 @@ LinkedIn and Indeed alert emails (see **Job-alert emails** below).
 Whenever you click **Find new jobs**. Click **Turn on** next to **Daily
 check** at the top and it also checks every morning at 8:00 while you're
 signed in to your computer (Windows only for now).
+
+**How do I find more companies to search?**
+Use **Find companies hiring for your titles** in [Settings](#settings) under
+**Sources** (it's also in the first-run setup).
+- **Find companies for me** suggests 40 to 50 companies of every size and
+  industry that hire for your titles (needs an AI key).
+- **Paste a list of companies**, one per line. No AI key? Click **Copy a
+  prompt**, ask Claude or ChatGPT, and paste its answer.
+
+job-agent checks each company's job page and ticks the ones with jobs
+matching your titles right now. Tick or untick, click **Add selected
+companies**, then **Save settings**.
+
+**Can I keep certain companies out?**
+Yes. List them under **Companies to hide** in [Settings](#settings). Their
+jobs are hidden, and they're never suggested when you look for companies.
 
 **A company I added stopped showing jobs.**
 It has probably moved to a different job page. Search for it again with
@@ -184,13 +202,16 @@ separate pay-per-use key.
   job titles, keywords and locations to check before saving.
 - **Suggest titles from my resume** under your job titles: 5 to 8 titles that
   fit, each with the resume line it's based on.
+- **Find companies for me** under Sources: a wide list of companies hiring for
+  your titles, each checked for open jobs.
 - **Read job emails job-agent doesn't recognise** under Job-alert emails:
   turns alerts from other job sites into jobs too.
 
 **What gets sent to the AI provider?**
 Only what the feature you clicked needs: the job description and your resume
 for AI match, your resume for title suggestions, your sentence for the setup,
-and unrecognised alert emails if you ticked that option. LinkedIn, Indeed,
+your job titles, location and companies to hide for finding companies, and
+unrecognised alert emails if you ticked that option. LinkedIn, Indeed,
 Glassdoor and ZipRecruiter alerts are always read on your computer.
 
 **Where is my API key kept, and how do I remove it?**

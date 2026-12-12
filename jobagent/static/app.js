@@ -1414,8 +1414,10 @@ function showSetupWizard() {
         <div class="board-finder-row"><input id="wz-company" type="text" placeholder="Company name, e.g. Acme Robotics">
           <button type="button" id="wz-find">Find</button></div>
         <small>job-agent looks up each company's job board. Add as many as you like.</small>
-        <div id="wz-results"></div>
-        <div id="wz-added" class="wizard-added"></div></div>
+        <div id="wz-results"></div></div>
+      <div class="field"><label>Not sure? Let job-agent find companies hiring for your titles</label>
+        <div id="wz-company-finder" class="company-finder"></div></div>
+      <div id="wz-added" class="wizard-added"></div>
       <label class="checkbox-label"><input type="checkbox" id="wz-remoteok" ${field("sources.remoteok").value !== false ? "checked" : ""}>
         Also include jobs from a broad remote-jobs feed (more listings, more noise)</label>
     </div>
@@ -1502,6 +1504,9 @@ function showSetupWizard() {
     $("wz-company").value = "";
     renderAdded();
   };
+  companyFinder($("wz-company-finder"), () => ({
+    titles: splitList($("wz-titles").value), cities: splitList($("wz-cities").value), us_only: $("wz-us").checked,
+  }), picked => { picked.forEach(b => (boards[b.ats] ||= new Set()).add(b.slug)); renderAdded(); });
   $("wz-find").addEventListener("click", find);
   $("wz-company").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); find(); } });
   renderAdded();
@@ -1554,6 +1559,99 @@ function showSetupWizard() {
 
 document.getElementById("rerun-wizard").addEventListener("click", showSetupWizard);
 
+// ---------- find companies hiring for your titles ----------
+// A wide net: the AI (or a list the user pastes, e.g. from a chat) names
+// companies, the server checks each for a job board with open jobs, and the
+// user ticks which to add. Companies on the avoid list are never shown.
+// getSearch() returns the search being edited: {titles, avoid, cities, us_only}.
+// onAdd(boards) receives [{ats, slug, name}] for the ticked companies.
+function companyFinder(box, getSearch, onAdd) {
+  box.innerHTML = `
+    <div class="cf-actions">
+      <button type="button" class="primary cf-ai">Find companies for me</button>
+      <button type="button" class="cf-paste-toggle">Paste a list of companies</button>
+    </div>
+    <div class="cf-paste hidden">
+      <small class="hint">Paste company names, one per line. No list yet? Copy the prompt below, ask Claude or
+        ChatGPT, and paste its answer here.</small>
+      <textarea class="cf-names" rows="5" placeholder="One company per line"></textarea>
+      <div class="cf-actions"><button type="button" class="cf-check">Check these companies</button>
+        <button type="button" class="link-button cf-copy">Copy a prompt to ask Claude or ChatGPT for a list</button></div>
+    </div>
+    <div class="cf-status hint"></div>
+    <div class="cf-results"></div>`;
+  const q = s => box.querySelector(s);
+  const status = (text, cls = "hint") => { q(".cf-status").className = "cf-status " + cls; q(".cf-status").textContent = text; };
+  fetch("/api/llm").then(r => r.json()).then(ai => {
+    if (!ai.configured) { q(".cf-ai").classList.add("hidden"); q(".cf-paste").classList.remove("hidden"); q(".cf-paste-toggle").classList.add("hidden"); }
+    else q(".cf-ai").textContent = `Find companies for me (uses ${ai.label})`;
+  });
+  q(".cf-paste-toggle").addEventListener("click", () => q(".cf-paste").classList.toggle("hidden"));
+  q(".cf-copy").addEventListener("click", async () => {
+    const res = await fetch("/api/companies/prompt", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ search: getSearch() }) });
+    const data = await res.json();
+    if (!res.ok) return status(data.error, "field-error");
+    let copied = false;
+    try { await navigator.clipboard.writeText(data.prompt); copied = true; } catch (e) { /* show it below */ }
+    status(copied ? "Copied. Paste it into claude.ai or chatgpt.com, then paste the list it gives you above."
+                  : "Copy this, paste it into claude.ai or chatgpt.com, then paste the list it gives you above.");
+    if (!copied) q(".cf-results").innerHTML = `<textarea class="ai-prompt" rows="8" readonly>${escapeHtml(data.prompt)}</textarea>`;
+  });
+  const run = async (url, body, btn, waiting) => {
+    btn.disabled = true;
+    status(waiting);
+    q(".cf-results").innerHTML = "";
+    try {
+      const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+                                     body: JSON.stringify({ ...body, search: getSearch() }) });
+      const r = await res.json();
+      if (!res.ok) return status(r.error, "field-error");
+      show(r);
+    } finally { btn.disabled = false; }
+  };
+  q(".cf-ai").addEventListener("click", e => run("/api/companies/suggest", {}, e.target,
+    "Finding companies and checking each one's job board. This takes up to a minute…"));
+  q(".cf-check").addEventListener("click", e => run("/api/companies/check", { names: q(".cf-names").value }, e.target,
+    "Checking each company's job board…"));
+
+  function show(r) {
+    const skipped = [
+      r.already.length ? `${r.already.length} already in your list` : "",
+      r.avoided.length ? `${r.avoided.length} you're avoiding (${r.avoided.map(escapeHtml).join(", ")})` : "",
+      r.not_found.length ? `${r.not_found.length} without a job board job-agent can read` : "",
+    ].filter(Boolean).join("; ");
+    if (!r.companies.length) {
+      status("No new companies with open jobs found." + (skipped ? ` Skipped: ${skipped}.` : ""));
+      return;
+    }
+    const matching = r.companies.filter(c => c.matching > 0).length;
+    const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+    status(`${n(r.companies.length, "company has", "companies have")} open jobs; ` +
+           `${n(matching, "has", "have")} jobs matching your titles right now${matching ? " (ticked)" : ""}.` +
+           (skipped ? ` Skipped: ${skipped}.` : ""));
+    q(".cf-results").innerHTML = `
+      <div class="cf-list">${r.companies.map((c, i) => `
+        <label class="cf-item"><input type="checkbox" data-i="${i}" ${c.matching > 0 ? "checked" : ""}>
+          <span><b>${escapeHtml(c.name)}</b>
+            <small>${c.matching ? `${c.matching} matching of ${c.jobs} open jobs` : `${c.jobs} open jobs, none matching yet`}${c.why ? ` · ${escapeHtml(c.why)}` : ""}</small></span>
+        </label>`).join("")}</div>
+      <div class="cf-actions">
+        <button type="button" class="primary cf-add">Add selected companies</button>
+        <button type="button" class="link-button cf-all">Select all</button>
+        <span class="cf-added hint"></span>
+      </div>`;
+    q(".cf-all").addEventListener("click", () => box.querySelectorAll(".cf-item input").forEach(c => { c.checked = true; }));
+    q(".cf-add").addEventListener("click", () => {
+      const picked = [...box.querySelectorAll(".cf-item input:checked")].map(c => r.companies[c.dataset.i]);
+      if (!picked.length) return;
+      onAdd(picked.map(c => ({ ats: c.ats, slug: c.slug, name: c.name })));
+      box.querySelectorAll(".cf-item input:checked").forEach(c => c.closest(".cf-item").remove());
+      q(".cf-added").textContent = `Added ${picked.length}.`;
+    });
+  }
+}
+
 // Find a company's job board: the server probes the supported ATS APIs for
 // slugs derived from the name. "Add" appends the slug to that source's list.
 function loadBoardFinder() {
@@ -1598,6 +1696,32 @@ function loadBoardFinder() {
     }));
   };
   document.getElementById("board-finder-btn").addEventListener("click", run);
+  const finder = document.querySelector(".board-finder");
+  finder.insertAdjacentHTML("afterend", `
+    <div class="setting">
+      <label>Find companies hiring for your titles</label>
+      <small>Suggests a wide range of companies, checks each one's job board, and ticks the ones with
+        matching jobs right now. Companies under "Companies to hide" are never suggested.</small>
+      <div id="settings-company-finder" class="company-finder"></div>
+    </div>`);
+  const valueOf = path => {
+    const i = settingsFields.findIndex(f => f.file === "config" && f.path === path);
+    try { return i < 0 ? undefined : readField(settingsFields[i], i); } catch (e) { return undefined; }
+  };
+  companyFinder(document.getElementById("settings-company-finder"), () => ({
+    titles: valueOf("titles.include"), avoid: valueOf("companies.exclude"),
+    cities: valueOf("locations.local_cities"), us_only: valueOf("locations.united_states_only"),
+  }), picked => {
+    picked.forEach(b => {
+      const idx = settingsFields.findIndex(f => f.file === "config" && f.path === "sources." + b.ats);
+      const area = document.getElementById(`setting-${idx}`);
+      const lines = area.value.split("\n").map(s => s.trim()).filter(Boolean);
+      if (!lines.includes(b.slug)) area.value = [...lines, b.slug].join("\n");
+    });
+    const out = document.getElementById("settings-output");
+    out.textContent = `Added ${picked.length} compan${picked.length === 1 ? "y" : "ies"}. Click Save settings to keep them.`;
+    out.className = "action-output warn";
+  });
   input.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); run(); } });
 }
 

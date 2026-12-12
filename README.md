@@ -83,8 +83,9 @@ every option:
 2. **Location:** US-only or not, whether to keep listings with no location,
    and optional local cities (only remote jobs or jobs in those cities are kept).
 3. **Sources:** type a company name into **Find a company's job board** and
-   click **Add** on what it finds, or paste board names directly. RemoteOK is
-   one checkbox away if you want a broad feed.
+   click **Add** on what it finds, or let **Find companies hiring for your
+   titles** suggest a wide range of companies (see below). You can also paste
+   board names directly. RemoteOK is one checkbox away if you want a broad feed.
 4. **Profile** and **Application answers:** your name, email, phone, LinkedIn
    and standard yes/no answers, used to pre-fill forms. Under **Resume file**,
    upload your resume (.docx). job-agent keeps a copy in its `resume/` folder
@@ -198,6 +199,20 @@ Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee and Workable for a board
 matching the name you type and lists the ones with open jobs. Companies on
 Workday or Comeet need a few details from their careers page instead; see the
 comments in [config.example.json](config.example.json).
+
+**Find companies hiring for your titles** (in Settings under Sources, and in
+the first-run setup) casts a wide net for you:
+
+- **Find companies for me** (with an AI key) asks for 40 to 50 companies of
+  every size and industry that hire for your job titles in your location.
+- **Paste a list of companies** checks names you paste, one per line. No key?
+  **Copy a prompt**, ask claude.ai or chatgpt.com, and paste its answer back.
+
+Each company is then looked up on the job systems above, so only companies
+with a real board and open jobs are shown, with how many openings match your
+titles right now; those are ticked for you. Companies under **Companies to
+hide** are never suggested or looked up, and boards you already have are
+skipped. Nothing is added until you click **Add selected companies** and save.
 
 <img alt="Settings tab on first run: welcome banner and the Search section with target titles, excluded titles and keyword weights" src="docs/settings.png">
 

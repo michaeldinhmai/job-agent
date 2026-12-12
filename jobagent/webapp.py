@@ -333,6 +333,72 @@ def api_resume_upload():
                     "words": len(text.split()), "preview": text[:300]})
 
 
+def _search_config(body: dict):
+    """Saved settings, with the search the user is editing laid over them
+    (the setup wizard hasn't saved anything yet). Returns (config, error)."""
+    config, err = _safe_load_config()
+    config = dict(config or {})
+    s = body.get("search") if isinstance(body.get("search"), dict) else {}
+
+    def strings(v, n=50):
+        return [x.strip()[:100] for x in v if isinstance(x, str) and x.strip()][:n] if isinstance(v, list) else None
+    if strings(s.get("titles")) is not None:
+        config["titles"] = {**config.get("titles", {}), "include": strings(s["titles"])}
+    if strings(s.get("avoid"), 500) is not None:
+        config["companies"] = {**config.get("companies", {}), "exclude": strings(s["avoid"], 500)}
+    if strings(s.get("cities")) is not None or isinstance(s.get("us_only"), bool):
+        loc = dict(config.get("locations", {}))
+        if strings(s.get("cities")) is not None:
+            loc["local_cities"] = strings(s["cities"])
+        if isinstance(s.get("us_only"), bool):
+            loc["united_states_only"] = s["us_only"]
+        config["locations"] = loc
+    if not [t for t in config.get("titles", {}).get("include", []) if t.strip()]:
+        return None, (jsonify({"error": "Add the job titles you want first."}), 400)
+    return config, None
+
+
+@app.post("/api/companies/suggest")
+def api_companies_suggest():
+    """A wide list of companies hiring for the saved job titles, from the AI,
+    each checked for a job board with open jobs. Not saved: the user picks."""
+    from . import companies, llm
+    settings = llm.load_settings()
+    if not settings:
+        return jsonify({"error": "No API key set up.", "needs_key": True}), 400
+    config, err = _search_config(request.get_json(silent=True) or {})
+    if err:
+        return err
+    try:
+        return jsonify(companies.suggest(config, settings))
+    except llm.LLMError as e:
+        return jsonify({"error": llm.message(e.code, settings["provider"])}), 502
+
+
+@app.post("/api/companies/check")
+def api_companies_check():
+    """Check a pasted list of company names (one per line) for job boards."""
+    from . import companies
+    body = request.get_json(silent=True) or {}
+    names = companies.clean_names(body.get("names"))
+    if not names:
+        return jsonify({"error": "Paste one company name per line."}), 400
+    config, err = _search_config(body)
+    if err:
+        return err
+    return jsonify(companies.check(names, config))
+
+
+@app.post("/api/companies/prompt")
+def api_companies_prompt():
+    """The no-key path: a prompt to paste into claude.ai or chatgpt.com."""
+    from . import companies
+    config, err = _search_config(request.get_json(silent=True) or {})
+    if err:
+        return err
+    return jsonify({"prompt": companies.build_prompt(config, for_chat=True)})
+
+
 @app.get("/api/boards/find")
 def api_boards_find():
     from . import sources
