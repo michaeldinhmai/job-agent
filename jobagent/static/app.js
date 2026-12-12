@@ -61,6 +61,69 @@ async function loadSummary() {
   parts.push(`<span><b>${s.total}</b> total</span>`);
   parts.push(`<span><b>${s.contacts}</b> contacts</span>`);
   el.innerHTML = parts.join("");
+  loadReminders();
+}
+
+// On narrow screens tables show as cards; each cell carries its column name.
+function labelCells(tbody) {
+  const heads = [...tbody.closest("table").querySelectorAll("thead th")].map(th => th.textContent.trim());
+  tbody.querySelectorAll("tr").forEach(tr => [...tr.children].forEach((td, i) => {
+    if (heads[i]) td.dataset.label = heads[i];
+    td.classList.toggle("blank", td.textContent.trim() === "—");
+  }));
+}
+
+// ---------- needs your attention ----------
+// Status moves suggested by replies from employers (accept or dismiss), and
+// applications that have had no news for the follow-up period.
+const STATUS_WORDS = { applied: "an application confirmation", interviewing: "an interview invitation",
+                       offer: "an offer", rejected: "a rejection" };
+async function loadReminders() {
+  const box = document.getElementById("reminders");
+  const r = await (await fetch("/api/reminders")).json();
+  const n = r.updates.length + r.follow_ups.length;
+  box.classList.toggle("hidden", !n);
+  if (!n) { box.innerHTML = ""; return; }
+  // Starts open, except on phones where it would push the page down.
+  const open = box.querySelector("details")?.open ?? !matchMedia("(max-width: 720px)").matches;
+  box.innerHTML = `<details ${open ? "open" : ""}><summary>Needs your attention <span class="count-pill">${n}</span></summary>
+    ${r.updates.map(u => `
+      <div class="reminder" data-sid="${u.id}">
+        <div class="reminder-text"><b>${escapeHtml(u.company)}</b> · ${escapeHtml(u.title)}
+          <div class="hint">An email${u.sender ? ` from ${escapeHtml(u.sender)}` : ""} looks like ${STATUS_WORDS[u.status]}:
+            “${escapeHtml(u.evidence)}”</div></div>
+        <div class="reminder-actions">
+          <button type="button" class="primary" data-accept="true">Move to ${escapeHtml(u.status)}</button>
+          <button type="button" data-accept="false">Not right</button>
+          <button type="button" class="link-button" data-open="${u.job_id}">View job</button>
+        </div>
+      </div>`).join("")}
+    ${r.follow_ups.map(f => `
+      <div class="reminder follow" data-jid="${f.id}">
+        <div class="reminder-text"><b>${escapeHtml(f.company)}</b> · ${escapeHtml(f.title)}
+          <div class="hint">No news for ${f.days_quiet} days (${escapeHtml(f.status)}). Time to follow up?</div></div>
+        <div class="reminder-actions">
+          <button type="button" data-followed="${f.id}">I followed up</button>
+          <button type="button" class="link-button" data-open="${f.id}">View job</button>
+        </div>
+      </div>`).join("")}
+  </details>`;
+  box.querySelectorAll("[data-accept]").forEach(b => b.addEventListener("click", async () => {
+    const sid = b.closest(".reminder").dataset.sid;
+    const res = await fetch(`/api/suggestions/${sid}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ accept: b.dataset.accept === "true" }),
+    });
+    if (!res.ok) alert((await res.json()).error);
+    loadSummary(); loadJobs(); loadPipeline();
+  }));
+  box.querySelectorAll("[data-followed]").forEach(b => b.addEventListener("click", async () => {
+    await fetch(`/api/jobs/${b.dataset.followed}/notes`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: "Followed up" }),
+    });
+    loadReminders(); loadPipeline();
+  }));
+  box.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => showJobDetail(Number(b.dataset.open))));
 }
 
 // Ingest stores everything a source hands back — a company's whole board,
@@ -130,6 +193,7 @@ async function loadJobs() {
     </tr>
   `;
   }).join("") || `<tr><td colspan="9" class="empty">No jobs match these filters. Clear them, or click <b>Find new jobs</b>.</td></tr>`;
+  labelCells(tbody);
 
   tbody.querySelectorAll("tr[data-id]").forEach(tr => {
     tr.addEventListener("click", e => {
@@ -168,6 +232,10 @@ async function showJobDetail(id) {
         ? `${escapeHtml(j.resume_path.split(/[\\/]/).pop())}${/tailored/.test(j.resume_path) ? ` · <a href="/api/jobs/${j.id}/tailored-resume">Download</a>` : ""}`
         : "Your main resume"}</dd></div>
     </dl>
+    ${j.facts && j.facts.length ? `<div class="field"><label>Quick facts from the posting</label>
+      <div class="facts-chips">${j.facts.map(f => `<button type="button" class="fact" aria-pressed="false" data-quote="${escapeHtml(f.quote)}"><small>${escapeHtml(f.label)}</small> ${escapeHtml(f.value)}</button>`).join("")}</div>
+      <div class="fact-quote hidden"></div>
+      <small class="hint">Picked out of the posting's text. Click a fact to see the sentence it came from.</small></div>` : ""}
     ${(j.onsite_risk && j.onsite_risk.length) ? `<div class="field"><label>Location risk</label>
       <div class="reasons">The job description mentions ${escapeHtml(j.onsite_risk.join(", "))} —
       the location field says remote, so check before applying.</div></div>` : ""}
@@ -204,6 +272,13 @@ async function showJobDetail(id) {
   `);
 
   const resultBox = document.getElementById("job-tool-result");
+  document.querySelectorAll(".fact").forEach(b => b.addEventListener("click", () => {
+    const quote = document.querySelector(".fact-quote"), on = b.getAttribute("aria-pressed") !== "true";
+    document.querySelectorAll(".fact").forEach(o => o.setAttribute("aria-pressed", "false"));
+    b.setAttribute("aria-pressed", String(on));
+    quote.textContent = on ? `“${b.dataset.quote}”` : "";
+    quote.classList.toggle("hidden", !on);
+  }));
   loadTimeline(id);
   document.getElementById("add-note").addEventListener("click", async () => {
     const input = document.getElementById("new-note");
@@ -591,7 +666,8 @@ async function loadContacts() {
       <td class="truncate" title="${escapeHtml(c.follow_up)}">${escapeHtml(c.follow_up) || "—"}</td>
       <td>${c.listing_id ? `#${c.listing_id}` : ""}</td>
     </tr>
-  `).join("") || `<tr><td colspan="8">No contacts logged yet.</td></tr>`;
+  `).join("") || `<tr><td colspan="8" class="empty">No contacts logged yet.</td></tr>`;
+  labelCells(tbody);
 
   tbody.querySelectorAll("tr[data-id]").forEach(tr => {
     tr.addEventListener("click", () => showContactDetail(tr.dataset.id));
@@ -693,7 +769,8 @@ function mailSummary(r) {
     (r.trashed ? ` ${r.trashed} email(s) moved to Trash.` : "") +
     (r.unrecognised.length ? ` ${r.unrecognised.length} email(s) left in your inbox.` : "") +
     (r.read_by_ai ? ` ${r.read_by_ai} email(s) were read by AI.` : "") +
-    (r.ai_error ? ` AI couldn't read the rest: ${r.ai_error}` : "");
+    (r.ai_error ? ` AI couldn't read the rest: ${r.ai_error}` : "") +
+    (r.updates ? ` ${r.updates} reply(ies) from employers may change an application's status: see Needs your attention.` : "");
 }
 
 // Top-bar Check email: sweeps the connected mailbox, or takes the user to
@@ -1084,7 +1161,18 @@ async function loadMailSettings() {
           <button type="button" id="mail-disconnect">Disconnect</button>
         </div>
         <div id="mail-result" class="action-output"></div>
-      </div>`);
+      </div>
+      <div class="setting"><label class="checkbox-label"><input type="checkbox" id="mail-replies" ${mail.replies ? "checked" : ""}>
+        Look for replies from employers I applied to</label>
+        <small>Checks the sender and subject of your recent emails for companies on your Pipeline, and reads only
+          the ones that match. An interview invitation or a rejection becomes a suggested status change you confirm.
+          Nothing is sent anywhere, and those emails are never moved or deleted.</small></div>`);
+    document.getElementById("mail-replies").addEventListener("change", async e => {
+      const res = await fetch("/api/mail/replies", {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: e.target.checked }),
+      });
+      if (!res.ok) { e.target.checked = !e.target.checked; alert((await res.json()).error); }
+    });
     aiRow();
     document.getElementById("mail-check").addEventListener("click", async e => {
       const out = document.getElementById("mail-result");

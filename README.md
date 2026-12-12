@@ -101,9 +101,35 @@ You can come back to Settings any time. When you change search rules, click
 | Tab | What it's for |
 |---|---|
 | **Jobs** | Every listing, ranked. Filter by status, company, state, source, minimum score or search text. Change a status inline, click a row for full detail, add a listing by hand, export to CSV. |
-| **Pipeline** | A board of everything you're pursuing: shortlist, applied, interviewing, offer, rejected. Drag a card to move it. Applications with no update 14 days after you applied are flagged **Follow up**. Below the board, **How far your applications get** shows interview and offer rates by source and by match score. |
+| **Pipeline** | A board of everything you're pursuing: shortlist, applied, interviewing, offer, rejected. Drag a card to move it. Applied or interviewing jobs with no news for 14 days (change it in **Settings > Reminders**) are flagged **Follow up**. Below the board, **How far your applications get** shows interview and offer rates by source and by match score. |
 | **Contacts** | People you've reached out to: company, channel, date, outcome and follow-up notes, optionally linked to a listing. |
 | **Settings** | Your search rules, sources, profile and application answers (see Quickstart). |
+
+The dashboard works on phones and tablets too: tables turn into cards and
+job details open full screen.
+
+### Needs your attention
+
+A panel above the tabs lists what's waiting on you:
+
+- **Replies from employers:** if you turn on **Look for replies from
+  employers I applied to** in **Settings > Job-alert emails**, Check email
+  also looks for interview invitations, rejections, offers and application
+  confirmations from companies on your Pipeline. Each one shows the sentence
+  it's based on; click **Move to interviewing** (or whichever status) to
+  accept, or **Not right** to dismiss. Nothing moves on its own, and those
+  emails are never moved or deleted.
+- **Time to follow up:** applications with no news for the reminder period.
+  Click **I followed up** to note it and restart the clock. Adding any note
+  or setting a next step does the same.
+
+The daily summary lists both too.
+
+### Quick facts
+
+Each listing shows facts picked out of the posting's text: years of
+experience, degree, travel, clearance, visa sponsorship, days in the office
+and job type. Click a fact to see the sentence it came from.
 
 <img alt="Pipeline board with shortlist, applied, interviewing, offer and rejected columns; one applied card is flagged for a follow-up" src="docs/pipeline.png">
 

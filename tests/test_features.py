@@ -41,6 +41,8 @@ def add_job(d, title, status, applied_days_ago=None):
         when = datetime.now(timezone.utc) - timedelta(days=applied_days_ago)
         d.conn.execute("UPDATE jobs SET applied_at = ? WHERE id = ?",
                        (when.isoformat(timespec="seconds"), job_id))
+        d.conn.execute("UPDATE job_events SET at = ? WHERE job_id = ?",
+                       (when.isoformat(timespec="seconds"), job_id))
     return job_id
 
 
@@ -62,7 +64,7 @@ def pipeline_shows_engaged_jobs_and_flags_stale_applications(path):
     assert set(by_title) == {"Old Application", "Fresh Application", "Phone Screen"}, by_title
     assert by_title["Old Application"]["follow_up"] is True
     assert by_title["Fresh Application"]["follow_up"] is False
-    assert by_title["Phone Screen"]["follow_up"] is False, "only 'applied' cards nag"
+    assert by_title["Phone Screen"]["follow_up"] is True, "a quiet interview nags too"
     assert "description" not in by_title["Old Application"]
 
 

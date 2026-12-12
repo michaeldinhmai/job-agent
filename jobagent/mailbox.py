@@ -11,6 +11,10 @@ address, server and options.
 Only alert emails from known job sites are read. An email is moved to Trash
 only after jobs were found in it and saved, so nothing is lost: Trash keeps
 it for about 30 days.
+
+If the user turns on "Look for replies from employers", recent emails whose
+sender or subject names a company they applied to are read too (see
+replies.py). Those are never moved or changed.
 """
 
 from __future__ import annotations
@@ -22,7 +26,7 @@ import json
 import re
 from datetime import date, timedelta
 
-from . import alerts
+from . import alerts, replies
 from .db import ROOT
 
 SETTINGS_PATH = ROOT / "mail.json"  # git-ignored; never holds the password
@@ -115,7 +119,7 @@ def validate(body: dict) -> dict:
     if not 8 <= len(password) <= 200:
         raise MailError("bad_password")
     return {"address": address, "server": server, "password": password,
-            "trash": body.get("trash") is not False}
+            "trash": body.get("trash") is not False, "replies": body.get("replies") is True}
 
 
 def load() -> dict | None:
@@ -139,7 +143,7 @@ def public() -> dict:
     if not s:
         return {"connected": False}
     return {"connected": True, "address": s["address"], "server": s["server"],
-            "trash": s.get("trash", True)}
+            "trash": s.get("trash", True), "replies": s.get("replies", False)}
 
 
 def save(settings: dict, write_json) -> None:
@@ -150,7 +154,15 @@ def save(settings: dict, write_json) -> None:
         keyring.set_password(KEYRING_SERVICE, settings["address"], settings["password"])
     except KeyringError:
         raise MailError("no_keychain") from None
-    write_json(SETTINGS_PATH, {k: settings[k] for k in ("address", "server", "trash")})
+    write_json(SETTINGS_PATH, {k: settings[k] for k in ("address", "server", "trash", "replies")})
+
+
+def set_replies(on: bool, write_json) -> None:
+    """Turn reading employer replies on or off for the connected mailbox."""
+    if not SETTINGS_PATH.exists():
+        raise MailError("not_set_up")
+    data = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+    write_json(SETTINGS_PATH, {**data, "replies": bool(on)})
 
 
 def forget() -> None:
@@ -214,10 +226,13 @@ def _trash_folder(imap) -> str | None:
     return None
 
 
+def _since(days: int) -> str:
+    return (date.today() - timedelta(days=days)).strftime("%d-%b-%Y")
+
+
 def _search_query(days: int) -> list[str]:
     """SINCE <date> plus OR-ed FROM terms, in IMAP's prefix form."""
-    since = (date.today() - timedelta(days=days)).strftime("%d-%b-%Y")
-    query = ["SINCE", since]
+    query = ["SINCE", _since(days)]
     for i, sender in enumerate(SENDERS):
         if i < len(SENDERS) - 1:
             query.append("OR")
@@ -235,6 +250,38 @@ def _move_to_trash(imap, uid: bytes, trash: str) -> bool:
     return True
 
 
+def _fetch(imap, uid: bytes, part: str) -> bytes | None:
+    status, parts = imap.uid("FETCH", uid, f"(BODY.PEEK[{part}])")
+    return next((p[1] for p in parts if isinstance(p, tuple)), None) if status == "OK" else None
+
+
+def _check_replies(imap, d, days: int) -> int:
+    """Suggest status moves from recent replies by employers you're tracking.
+    Reads each email's sender and subject; the body only of emails that name
+    a tracked company. Returns how many new suggestions were saved."""
+    jobs = d.jobs.by_statuses(tuple(replies.MOVES_FROM["rejected"]))
+    if not jobs:
+        return 0
+    status, data = imap.uid("SEARCH", "SINCE", _since(days))
+    if status != "OK":
+        return 0
+    added = 0
+    for uid in (data[0] or b"").split()[-MAX_EMAILS:]:
+        head = _fetch(imap, uid, "HEADER.FIELDS (FROM SUBJECT)")
+        if head is None:
+            continue
+        msg = email.message_from_bytes(head, policy=email.policy.default)
+        sender = str(msg["from"] or "").lower()
+        if any(s in sender for s in SENDERS) or not replies.match_job(sender, str(msg["subject"] or ""), jobs):
+            continue
+        raw = _fetch(imap, uid, "")
+        found = replies.read(raw, jobs) if raw else None
+        if found and d.jobs.add_suggestion(found):
+            added += 1
+    d.commit()
+    return added
+
+
 def check(d, config: dict, days: int = 14) -> dict:
     """Import listings from recent alert emails. Emails with jobs in them go
     to Trash (if that option is on); the rest stay in the inbox."""
@@ -247,7 +294,7 @@ def check(d, config: dict, days: int = 14) -> dict:
     ai = ai if ai and ai["read_emails"] else None
     imap = _connect(s)
     result = {"emails": 0, "imported": 0, "added": 0, "duplicates": 0, "trashed": 0,
-              "unrecognised": [], "listings": [], "read_by_ai": 0, "ai_error": None}
+              "unrecognised": [], "listings": [], "read_by_ai": 0, "ai_error": None, "updates": 0}
     try:
         if imap.select("INBOX")[0] != "OK":
             raise MailError("mailbox_error")
@@ -279,6 +326,8 @@ def check(d, config: dict, days: int = 14) -> dict:
             result["listings"] += r["listings"]
             if trash and _move_to_trash(imap, uid, trash):
                 result["trashed"] += 1
+        if s.get("replies"):
+            result["updates"] = _check_replies(imap, d, days)
     except imaplib.IMAP4.error:
         raise MailError("mailbox_error") from None
     finally:

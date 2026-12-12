@@ -489,3 +489,123 @@ td.truncate:nth-child(2) { font-weight: 500; }
 .ai-use input, .modal .field .ai-use input { width: auto; margin: 0; }
 .ai-tailor { display: flex; flex-direction: column; gap: 0.3rem; margin: 0.6rem 0; }
 .ai-tailor button { align-self: flex-start; }
+
+/* ---------- needs your attention ---------- */
+.reminders { background: var(--surface); border-bottom: 1px solid var(--border); padding: 0.6rem 1.5rem; }
+.reminders summary { cursor: pointer; font-weight: 600; display: flex; align-items: center; gap: 0.5rem; list-style: none; }
+.reminders summary::-webkit-details-marker { display: none; }
+.reminders summary::before { content: "▸"; color: var(--text-dim); transition: transform 0.15s; }
+.reminders details[open] summary::before { transform: rotate(90deg); }
+.count-pill { background: var(--offer); color: #fff; border-radius: 999px; font-size: 0.75rem; padding: 0 0.5rem; }
+.reminder { display: flex; gap: 0.75rem; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  padding: 0.6rem 0.8rem; margin-top: 0.5rem; border: 1px solid var(--border); border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm); background: var(--surface-2); }
+.reminder.follow { border-left-color: var(--offer); }
+.reminder-text { flex: 1 1 22rem; min-width: 0; }
+.reminder-text .hint { margin-top: 0.15rem; overflow-wrap: anywhere; }
+.reminder-actions { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; }
+
+/* ---------- quick facts ---------- */
+.facts-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.fact { border: 1px solid var(--border); border-radius: 999px; padding: 0.15rem 0.7rem; font-size: 0.85rem; background: var(--surface-2); color: var(--text); height: auto; font-weight: 400; }
+.fact[aria-pressed="true"] { border-color: var(--accent); }
+.fact-quote { margin-top: 0.4rem; padding: 0.45rem 0.7rem; border-left: 3px solid var(--accent); background: var(--surface-2); font-size: 0.85rem; }
+.fact small { color: var(--text-dim); font-weight: 600; margin-right: 0.2rem; }
+
+/* ---------- every screen size ---------- */
+/* Bars line up with the page content on wide screens. */
+header, .actions-bar, .reminders, .tabs { padding-inline: max(1.5rem, calc((100% - var(--page-max)) / 2 + 1.5rem)); }
+.tab-panel { max-width: var(--page-max); }
+:root { --page-max: 1360px; }
+@media (min-width: 1600px) { :root { --page-max: 1520px; } }
+.tabs { overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+img, table, pre { max-width: 100%; }
+
+@media (pointer: coarse) {
+  :root { --control-h: 2.6rem; }
+  .tab-btn { padding: 0.85rem 1rem; }
+}
+
+@media (min-width: 1600px) {
+  body { font-size: 15px; }
+}
+
+/* tablets and small laptops */
+@media (max-width: 1000px) {
+  header, .actions-bar, .tabs, .reminders { padding-left: 1rem; padding-right: 1rem; }
+  .tab-panel { padding: 1rem 1rem 2rem; }
+  header { flex-wrap: wrap; row-gap: 0.5rem; }
+  .summary { order: 3; flex-basis: 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .summary::-webkit-scrollbar { display: none; }
+  .summary span { white-space: nowrap; }
+  .action-group.schedule { margin-left: 0; }
+  .pipeline-board { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(240px, 42vw);
+    scroll-snap-type: x mandatory; }
+  .pipeline-col { scroll-snap-align: start; }
+}
+
+/* tablets and phones: tables become cards */
+@media (max-width: 960px) {
+  table, table tbody { display: block; background: none; border: none; box-shadow: none; overflow: visible; }
+  table thead { display: none; }
+  table tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem 0.75rem; padding: 0.85rem 0.95rem;
+    margin-bottom: 0.6rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    box-shadow: var(--shadow-sm); }
+  table tbody td { display: block; padding: 0; border: none; min-width: 0; }
+  table tbody td[data-label]::before { content: attr(data-label); display: block; font-size: 0.68rem; font-weight: 600;
+    text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-dim); }
+  table tbody td.empty { grid-column: 1 / -1; }
+  .truncate { max-width: none; white-space: normal; }
+  #jobs-table td:nth-child(2) { grid-column: 1 / -1; order: -2; font-size: 1.02rem; }
+  #jobs-table td:nth-child(2)::before, #jobs-table td:nth-child(1)::before,
+  #jobs-table td:nth-child(9)::before { display: none; }
+  #jobs-table td:nth-child(1) { order: -1; }
+  #jobs-table td:nth-child(9) { align-self: end; text-align: right; }
+  #contacts-table td:nth-child(2) { grid-column: 1 / -1; order: -1; font-weight: 600; }
+  #contacts-table td:nth-child(2)::before { display: none; }
+  .status-select { width: 100%; }
+
+  table tbody td.blank { display: none; }
+}
+@media (min-width: 721px) and (max-width: 960px) {
+  table tbody { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; }
+  table tbody tr { margin-bottom: 0; }
+}
+@media (min-width: 961px) and (max-width: 1200px) {
+  #jobs-table th:nth-child(7), #jobs-table td:nth-child(7),
+  #jobs-table th:nth-child(8), #jobs-table td:nth-child(8) { display: none; }
+}
+td a { white-space: nowrap; }
+
+/* phones */
+@media (max-width: 720px) {
+  body { font-size: 15px; }
+  header h1 { font-size: 1rem; }
+  .actions-bar { gap: 0.5rem; }
+  .action-group { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
+  .action-group.schedule { grid-template-columns: 1fr auto auto; }
+  .action-group button { width: 100%; }
+  .toolbar > * { flex: 1 1 calc(50% - 0.5rem); min-width: 0; }
+  .toolbar #job-search, .toolbar #contact-search { flex-basis: 100%; }
+  .toolbar #job-min-score { width: auto !important; }
+  .toolbar a > button { width: 100%; }
+
+  /* dialogs fill the screen */
+  .modal-backdrop { padding: 0; }
+  .modal { max-width: none; min-height: 100%; border-radius: 0; border: none; padding: 1.1rem 1rem 1.5rem; }
+  .modal .actions { position: sticky; bottom: 0; background: var(--surface); margin-bottom: -1.5rem; padding-bottom: 1rem; }
+  .facts { grid-template-columns: 1fr 1fr; }
+  .tool-row > *, .tool-row a > button { flex: 1 1 calc(50% - 0.4rem); width: 100%; }
+  .wizard-pair { grid-template-columns: 1fr; }
+  .wizard-steps li { font-size: 0; }
+  .wizard-steps li::before { font-size: 0.8rem; }
+  .wizard-steps li.active { font-size: 0.8rem; }
+
+  .pipeline-board { grid-auto-columns: 82vw; }
+  .settings-form fieldset { padding: 0.3rem 0.9rem 1rem; }
+  .reminder-actions { width: 100%; }
+  .reminder-actions button:not(.link-button) { flex: 1; }
+  .next-step-row { flex-wrap: wrap; }
+  .next-step-row input:first-child { flex-basis: 100%; }
+}

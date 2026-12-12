@@ -93,9 +93,32 @@ It's a separate code your email provider creates for one app, so you never
 give job-agent your real password. You need 2-step verification turned on
 to create one ([Gmail](https://myaccount.google.com/apppasswords),
 [Yahoo](https://login.yahoo.com/account/security/app-passwords)). job-agent
-keeps it in your computer's password store and only reads job-alert emails.
+keeps it in your computer's password store and only reads job-alert emails,
+plus replies from employers if you turn that on (see below).
 You can delete the app password in your email account at any time, and
 **Disconnect** in Settings removes it from your computer.
+
+**Can it update my applications when an employer emails me?**
+Yes, if you turn on **Look for replies from employers I applied to** in
+**Settings > Job-alert emails**. When you check email, job-agent looks at the
+sender and subject of recent emails for companies on your Pipeline, reads
+only the ones that match, and spots interview invitations, rejections, offers
+and "we received your application" emails. Each shows up under **Needs your
+attention** with the sentence it's based on, for you to accept or dismiss.
+Nothing changes until you click, nothing is sent anywhere, and those emails
+are never moved or deleted.
+
+**How do follow-up reminders work?**
+An application that's been in applied or interviewing with no news for 14
+days shows under **Needs your attention** and is flagged on the Pipeline.
+Click **I followed up** once you have; adding a note or a next step also
+restarts the clock. Change the number of days, or set it to 0 to turn
+reminders off, in **Settings > Reminders**.
+
+**What are the quick facts on a listing?**
+Experience, degree, travel, clearance, visa sponsorship, days in the office
+and job type, picked out of the posting's text. Click one to see the sentence
+it came from. They're a shortcut, not a substitute for reading the posting.
 
 **Does it work with Outlook or Hotmail?**
 Not by connecting: Microsoft no longer lets apps sign in with a password.
@@ -199,7 +222,7 @@ git.
 **Does anything leave my computer?**
 Only requests to the job boards you added, the application forms you
 choose to fill, and, if you use them, your email provider (to read job
-alerts) and the AI provider. The dashboard only
+alerts and, if you turned it on, employer replies) and the AI provider. The dashboard only
 accepts connections from your own computer.
 
 **Does it store my passwords?**
