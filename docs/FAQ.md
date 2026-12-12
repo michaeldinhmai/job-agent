@@ -159,6 +159,15 @@ ticked the email option, the alert emails job-agent couldn't read itself.
 Emails from LinkedIn, Indeed, Glassdoor and ZipRecruiter are always read on
 your computer.
 
+## Applying
+
+**Why do I have to reread the job description before applying?**
+Applying to lots of similar roles makes it easy to send near-identical
+applications and miss what a particular posting actually asks for. So
+**Apply** shows the posting again and starts the pre-fill only after you've
+scrolled through it and ticked the box. If you've applied to a similar
+posting, the lines that only this one has are listed and highlighted.
+
 ## Privacy and your data
 
 **Where is my data stored?**

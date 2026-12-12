@@ -265,14 +265,59 @@ async function showJobDetail(id) {
       </div>`;
   });
 
-  document.getElementById("run-apply").addEventListener("click", async () => {
-    if (!confirm(`Launch the application pre-fill for "${j.title}" @ ${j.company}?\n\n`
-      + "This opens a real browser window and fills your real profile info into "
-      + "the employer's actual application form. It stops before submitting — "
-      + "you review and click submit yourself.")) return;
-    resultBox.innerHTML = "<label>Apply</label><div>launching…</div>";
-    const data = await (await fetch(`/api/jobs/${id}/apply`, { method: "POST" })).json();
-    resultBox.innerHTML = `<label>Apply</label><div class="reasons">${escapeHtml(data.message || data.error)}</div>`;
+  document.getElementById("run-apply").addEventListener("click", () => showReread(j, resultBox));
+}
+
+// ---------- reread before applying ----------
+// Every pre-fill starts here: the posting is shown again and the user scrolls
+// through it and confirms before anything is filled in. If they've applied
+// to a similar posting, the lines only this one has are pointed out, so
+// near-duplicate applications don't miss what this role asks for.
+async function showReread(j, box) {
+  box.innerHTML = "<label>Before you apply</label><div>Loading the posting…</div>";
+  const res = await fetch(`/api/jobs/${j.id}/reread`);
+  const r = await res.json();
+  if (!res.ok) { box.innerHTML = `<label>Before you apply</label><div class="field-error">${escapeHtml(r.error)}</div>`; return; }
+  const differences = new Set();
+  const similar = r.similar.map(s => {
+    s.only_here.forEach(line => differences.add(line));
+    const when = s.applied_at ? ` on ${escapeHtml(s.applied_at.slice(0, 10))}` : "";
+    const verb = ["applied", "interviewing", "offer", "rejected"].includes(s.status) || s.applied_at ? "applied to" : "have";
+    return `<div class="reread-similar">You ${verb} <b>${escapeHtml(s.title)}</b> at ${escapeHtml(s.company || "?")}${when}:
+      ${Math.round(s.similarity * 100)}% the same wording.
+      ${s.only_here.length ? `<div>Only in <i>this</i> posting:</div><ul>${s.only_here.map(l => `<li>${escapeHtml(l)}</li>`).join("")}</ul>`
+                           : "<div>No lines that the other one doesn't have.</div>"}</div>`;
+  }).join("");
+  let jd = escapeHtml(r.description);
+  for (const line of differences) jd = jd.replace(escapeHtml(line), m => `<mark>${m}</mark>`);
+  box.innerHTML = `<label>Before you apply: reread the posting</label>
+    <p class="hint">Take a minute to read what this role asks for, so your application fits <i>this</i> job${r.similar.length ? ", not the similar one" : ""}.</p>
+    ${similar}
+    ${r.description ? `<pre class="desc reread-jd" tabindex="0">${jd}</pre>`
+      : `<div class="reasons">No description is saved for this listing. <a href="${safeHref(j.url)}" target="_blank" rel="noopener">Open the posting</a> and read it there.</div>`}
+    <small id="reread-hint">${r.description ? "Scroll to the end of the description to continue." : ""}</small>
+    <label class="checkbox-label reread-confirm"><input type="checkbox" id="reread-ok" disabled>
+      I've reread this posting and my application fits this role</label>
+    <div class="mail-row"><button type="button" class="primary" id="reread-go" disabled>Start pre-fill</button>
+      <small>Opens the employer's form in a separate browser window and fills in your details. It stops before submitting: you review and submit.</small></div>`;
+  const ok = document.getElementById("reread-ok");
+  const go = document.getElementById("reread-go");
+  const pre = box.querySelector(".reread-jd");
+  const unlock = () => { ok.disabled = false; document.getElementById("reread-hint").textContent = ""; };
+  if (!pre) unlock();
+  else {
+    const atEnd = () => pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
+    if (atEnd()) unlock();
+    pre.addEventListener("scroll", () => { if (atEnd()) unlock(); });
+  }
+  ok.addEventListener("change", () => { go.disabled = !ok.checked; });
+  go.addEventListener("click", async () => {
+    go.disabled = true;
+    const data = await (await fetch(`/api/jobs/${j.id}/apply`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reread: true }),
+    })).json();
+    box.innerHTML = `<label>Apply</label><div class="reasons">${escapeHtml(data.message || data.error)}</div>`;
+    loadTimeline(j.id);
   });
 }
 

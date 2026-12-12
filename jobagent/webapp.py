@@ -858,12 +858,40 @@ def api_job_ai_match(job_id: int):
     return jsonify({"id": job_id, **result})
 
 
+@app.get("/api/jobs/<int:job_id>/reread")
+def api_job_reread(job_id: int):
+    """The posting to reread before applying, plus similar postings already
+    applied to (or at the same company) and the lines only this one has."""
+    from . import reread
+    with Database() as d:
+        row = d.jobs.get(job_id)
+        if not row:
+            return jsonify({"error": f"no listing with id {job_id}"}), 404
+        previous = d.conn.execute(
+            "SELECT id, title, company, status, applied_at, description FROM jobs "
+            "WHERE id != ? AND description IS NOT NULL AND description != '' "
+            "AND (applied_at IS NOT NULL OR status IN ('applied', 'interviewing', 'offer') "
+            "OR lower(trim(company)) = lower(trim(?)))",
+            (job_id, row["company"] or "")).fetchall()
+    job = row_to_dict(row)
+    return jsonify({"id": job_id, "title": job["title"], "company": job["company"],
+                    "description": job["description"] or "",
+                    "similar": reread.compare(job, [row_to_dict(r) for r in previous])
+                    if job["description"] else []})
+
+
 @app.post("/api/jobs/<int:job_id>/apply")
 def api_job_apply(job_id: int):
     with Database() as d:
         row = d.jobs.get(job_id)
-    if not row:
-        return jsonify({"error": f"no listing with id {job_id}"}), 404
+        if not row:
+            return jsonify({"error": f"no listing with id {job_id}"}), 404
+        # Every application starts with a reread of the posting (the dashboard's
+        # reread step sends this once the user has gone through it).
+        if (request.get_json(silent=True) or {}).get("reread") is not True:
+            return jsonify({"error": "Reread the job description first.", "needs_reread": True}), 400
+        d.jobs.add_note(job_id, "Reread the job description before applying.")
+        d.commit()
     # Fire-and-forget: opens its own browser window for the human to review
     # and submit. Never blocks the web request — this can run for minutes.
     subprocess.Popen([*JOBAGENT, "apply", str(job_id)], cwd=str(ROOT))

@@ -175,7 +175,14 @@ comments in [config.example.json](config.example.json).
 
 ## Applying
 
-Pick a listing and let job-agent fill in the form:
+Pick a listing and let job-agent fill in the form. In the dashboard, **Apply**
+first shows the job description again: scroll through it and tick **I've
+reread this posting** to start. If you've applied to a similar posting before,
+it points out the lines only this one has (highlighted in the description), so
+near-identical applications don't miss what this role asks for. The reread is
+noted in the listing's history.
+
+From the command line:
 
 ```bash
 python -m jobagent apply 42           # one listing (id from the dashboard or `list`)
