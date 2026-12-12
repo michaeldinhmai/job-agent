@@ -651,19 +651,21 @@ def fetch_all(config: dict, only: str | None = None):
 # One cheap listing call per ATS; the lambda counts open jobs in the response.
 # A board only counts as found with at least one open job: SmartRecruiters
 # answers 200 with totalFound=0 for any made-up slug, so "exists" alone lies.
+# Each ATS's public job list: (url, open-job count, job titles).
 BOARD_PROBES = {
     "greenhouse": ("https://boards-api.greenhouse.io/v1/boards/{}/jobs",
-                   lambda d: len(d.get("jobs", []))),
+                   lambda d: len(d.get("jobs", [])), lambda d: [j.get("title") for j in d.get("jobs", [])]),
     "lever": ("https://api.lever.co/v0/postings/{}?mode=json",
-              lambda d: len(d) if isinstance(d, list) else 0),
+              lambda d: len(d) if isinstance(d, list) else 0,
+              lambda d: [j.get("text") for j in d] if isinstance(d, list) else []),
     "ashby": ("https://api.ashbyhq.com/posting-api/job-board/{}",
-              lambda d: len(d.get("jobs", []))),
-    "smartrecruiters": ("https://api.smartrecruiters.com/v1/companies/{}/postings?limit=1",
-                        lambda d: d.get("totalFound", 0)),
+              lambda d: len(d.get("jobs", [])), lambda d: [j.get("title") for j in d.get("jobs", [])]),
+    "smartrecruiters": ("https://api.smartrecruiters.com/v1/companies/{}/postings?limit=100",
+                        lambda d: d.get("totalFound", 0), lambda d: [j.get("name") for j in d.get("content", [])]),
     "recruitee": ("https://{}.recruitee.com/api/offers/",
-                  lambda d: len(d.get("offers", []))),
+                  lambda d: len(d.get("offers", [])), lambda d: [j.get("title") for j in d.get("offers", [])]),
     "workable": ("https://apply.workable.com/api/v1/widget/accounts/{}",
-                 lambda d: len(d.get("jobs", []))),
+                 lambda d: len(d.get("jobs", [])), lambda d: [j.get("title") for j in d.get("jobs", [])]),
 }
 _COMPANY_SUFFIXES = {"inc", "llc", "ltd", "corp", "corporation", "co", "company",
                      "gmbh", "plc", "limited", "incorporated"}
@@ -683,24 +685,30 @@ def board_slug_candidates(company: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-def find_boards(company: str, client: httpx.Client | None = None) -> list[dict]:
+def find_boards(company: str, client: httpx.Client | None = None,
+                titles: list[str] | None = None) -> list[dict]:
     """Probe every BOARD_PROBES ATS for every candidate slug, in parallel.
-    Returns [{"ats", "slug", "jobs"}] for boards with open jobs. Network
+    Returns [{"ats", "slug", "jobs", "matching"}] for boards with open jobs;
+    `matching` counts open jobs whose title contains one of `titles`. Network
     failures and non-JSON answers just mean "not found" for that probe."""
+    from .matcher import has
     from concurrent.futures import ThreadPoolExecutor
 
     probes = [(ats, slug) for ats in BOARD_PROBES for slug in board_slug_candidates(company)]
 
     def probe(item):
         ats, slug = item
-        url, count = BOARD_PROBES[ats]
+        url, count, job_titles = BOARD_PROBES[ats]
         try:
             resp = client.get(url.format(slug), headers=HEADERS, timeout=8.0,
                               follow_redirects=True)
-            n = count(resp.json()) if resp.status_code == 200 else 0
+            data = resp.json() if resp.status_code == 200 else None
+            n = count(data) if data else 0
+            names = [str(x).lower() for x in job_titles(data) if x] if n else []
         except Exception:  # noqa: BLE001 - any failure is just "no board here"
-            n = 0
-        return {"ats": ats, "slug": slug, "jobs": n} if n else None
+            n, names = 0, []
+        matching = sum(any(has(t, name) for t in titles) for name in names) if titles else 0
+        return {"ats": ats, "slug": slug, "jobs": n, "matching": matching} if n else None
 
     own_client = client is None
     client = client or httpx.Client()

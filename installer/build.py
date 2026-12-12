@@ -16,6 +16,7 @@ SEP = ";" if sys.platform == "win32" else ":"
 
 def main() -> int:
     data = [(ROOT / "jobagent" / "static", "jobagent/static")]
+    data += [(ROOT / "docs" / "FAQ.md", "docs")]  # the Help tab
     data += [(ROOT / f"{name}.example.json", ".") for name in ("config", "profile", "variants")]
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
            "--name", "job-agent", "--console",
