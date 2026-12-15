@@ -76,6 +76,14 @@ job-agent checks each company's job page and ticks the ones with jobs
 matching your titles right now. Tick or untick, click **Add selected
 companies**, then **Save settings**.
 
+**What is the company list in Settings?**
+No job site publishes the companies that use it, so job-agent keeps its own
+list: thousands of companies on Greenhouse, Lever, Ashby, SmartRecruiters,
+Recruitee and Workable, gathered from Common Crawl, a free public archive of
+the web. A list comes with job-agent. To get a newer one, click **Refresh
+company list** under **Sources** in [Settings](#settings). It takes a while
+and runs in the background, so you can keep working.
+
 **Can I keep certain companies out?**
 Yes. List them under **Companies to hide** in [Settings](#settings). Their
 jobs are hidden, and they're never suggested when you look for companies.

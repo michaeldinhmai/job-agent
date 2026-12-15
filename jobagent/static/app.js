@@ -1110,6 +1110,7 @@ async function loadSettings() {
     `<span id="settings-output" class="action-output"></span></div>`;
   loadSuggestions();
   loadBoardFinder();
+  loadDirectorySetting();
   loadTitleSuggester();
   loadResumeUpload();
   loadMailSettings();
@@ -1695,6 +1696,41 @@ function companyFinder(box, getSearch, onAdd) {
       q(".cf-added").textContent = `Added ${picked.length}.`;
     });
   }
+}
+
+// The company list: every company board job-agent knows on each job site.
+// Refreshing reads Common Crawl on a background thread; this polls for progress.
+function loadDirectorySetting() {
+  const legend = [...document.querySelectorAll("#settings-form legend")].find(l => l.textContent === "Sources");
+  if (!legend) return;
+  legend.parentElement.insertAdjacentHTML("beforeend", `
+    <div class="setting" id="directory-setting">
+      <label>Company list</label>
+      <small id="directory-status">Loading…</small>
+      <div><button type="button" id="directory-refresh">Refresh company list</button></div>
+      <small>Reads a public web archive (Common Crawl) for companies using each job site.
+        It takes a while; you can keep using job-agent meanwhile.</small>
+    </div>`);
+  const status = document.getElementById("directory-status");
+  const button = document.getElementById("directory-refresh");
+  const show = async () => {
+    if (!document.body.contains(status)) return;
+    const d = await (await fetch("/api/directory")).json();
+    const total = Object.values(d.counts).reduce((a, b) => a + b, 0);
+    const known = total ? `${total.toLocaleString()} companies (` + Object.entries(d.counts)
+      .filter(([, n]) => n).map(([ats, n]) => `${ats} ${n.toLocaleString()}`).join(", ") +
+      `), ${d.source === "refreshed" ? "refreshed" : "shipped with job-agent"} ${d.built}.` : "No company list yet.";
+    status.className = d.error ? "field-error" : "";
+    status.textContent = d.running ? `Refreshing: ${d.progress}` : d.error ? `Refresh failed: ${d.error} ${known}` : known;
+    button.disabled = d.running;
+    if (d.running) setTimeout(show, 3000);
+  };
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    await fetch("/api/directory/refresh", { method: "POST" });
+    show();
+  });
+  show();
 }
 
 // Find a company's job board: the server probes the supported ATS APIs for

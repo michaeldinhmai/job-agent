@@ -710,6 +710,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="add job-agent to Claude Desktop's settings (keeps a .bak copy)")
     p.set_defaults(func=cmd_mcp_setup)
 
+    p = sub.add_parser("directory", help="the list of companies on each job site: status or refresh")
+    p.add_argument("directory_command", choices=["status", "refresh"], nargs="?", default="status")
+    p.add_argument("--crawls", type=int, default=2, help="how many recent Common Crawl crawls to read")
+    p.add_argument("--out", help="where to write the list (default: your job-agent data folder)")
+    p.set_defaults(func=cmd_directory)
+
     p = sub.add_parser("list", help="show ranked matches")
     p.add_argument("--min-score", type=int)
     p.add_argument("--status", choices=STATUSES)
@@ -804,6 +810,26 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_export)
 
     return parser
+
+
+def cmd_directory(args) -> int:
+    from . import directory
+    if args.directory_command == "refresh":
+        print("Reading Common Crawl's index for company job boards. This takes a while.")
+        try:
+            data = directory.refresh(Path(args.out) if args.out else None, crawls=args.crawls)
+        except RuntimeError as exc:
+            print(exc)
+            return 1
+        boards = data["boards"]
+    else:
+        data = directory.load()
+        boards = data["boards"]
+        print(f"Company list: {data['source'] or 'none'}, built {data['built'] or 'never'}")
+    for ats, slugs in boards.items():
+        print(f"  {ats:<16}{len(slugs):>8,}")
+    print(f"  {'total':<16}{sum(map(len, boards.values())):>8,}")
+    return 0
 
 
 def cmd_mcp(args) -> None:
