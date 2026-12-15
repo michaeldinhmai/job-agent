@@ -51,8 +51,8 @@ A matching job title counts most, then location, then your keywords. Click
 any job to see why it got its score.
 
 **Why was a remote job left out?**
-Some remote jobs are open only in certain states, such as "Remote - OK;
-Remote - TX". Set **Your state** in [Settings](#settings) under **Location**
+Some remote jobs are open only in certain states, such as "Remote - OH;
+Remote - PA". Set **Your state** in [Settings](#settings) under **Location**
 and those jobs are kept when your state is listed. Without it, they're kept
 wherever they are.
 

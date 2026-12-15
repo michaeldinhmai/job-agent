@@ -98,10 +98,10 @@ def run_home_state() -> int:
     """Remote jobs open only in some states are kept for people in them."""
     print("--- your state ---")
     config = {"titles": {"include": ["sales engineer"]},
-              "locations": {"united_states_only": True, "local_cities": ["Plano"], "home_state": "TX"}}
-    cases = [("Remote - OK; Remote - TX", True), ("Remote, Texas, United States, AMER", True),
-             ("Remote U.S.", True), ("Plano, TX", True), ("Remote - Minnesota, USA", False),
-             ("Hybrid - Remote, TX", False), ("Denver, CO", False)]
+              "locations": {"united_states_only": True, "local_cities": ["Columbus"], "home_state": "OH"}}
+    cases = [("Remote - KY; Remote - OH", True), ("Remote, Ohio, United States, AMER", True),
+             ("Remote U.S.", True), ("Columbus, OH", True), ("Remote - Minnesota, USA", False),
+             ("Hybrid - Remote, OH", False), ("Denver, CO", False)]
     failures = 0
     for where, kept in cases:
         score, why = matcher.score({"title": "Sales Engineer", "description": "", "location": where}, config)
