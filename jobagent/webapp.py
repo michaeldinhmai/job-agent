@@ -139,6 +139,7 @@ SETTINGS_FIELDS = [
      "Subdomain from <slug>.recruitee.com", "Sources"),
     ("config", "sources.workable", "list", "Workable boards",
      "Slug from apply.workable.com/<slug>", "Sources"),
+    ("config", "sources.off", "list", "Job sites turned off", "", "Sources"),
     ("config", "sources.remoteok", "bool", "Include RemoteOK feed",
      "Broad feed: more listings, more noise.", "Sources"),
     ("profile", "name.first", "text", "First name", "", "Profile"),

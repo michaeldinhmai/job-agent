@@ -121,7 +121,9 @@ def search_settings() -> dict:
     return {"titles": values.get("titles.include"), "skip_titles": values.get("titles.exclude"),
             "keyword_weights": values.get("keywords.boost"), "local_cities": values.get("locations.local_cities"),
             "us_only": values.get("locations.united_states_only"), "companies_to_hide": values.get("companies.exclude"),
-            "boards": {p.split(".", 1)[1]: v for p, v in values.items() if p.startswith("sources.") and isinstance(v, list)}}
+            "boards": {p.split(".", 1)[1]: v for p, v in values.items()
+                       if p.startswith("sources.") and p != "sources.off" and isinstance(v, list)},
+            "job_sites_off": values.get("sources.off") or []}
 
 
 # ---------- changing things (the user confirms in their MCP app) ----------
@@ -214,6 +216,9 @@ def add_companies(boards: list[dict]) -> dict:
             lst.append(slug)
             added.append(f"{ats}:{slug}")
     if changes:
+        off = [a for a in current.get("sources.off") or [] if f"sources.{a}" not in changes]
+        if off != (current.get("sources.off") or []):
+            changes["sources.off"] = off  # adding a company turns its job site back on
         _api("PUT", "/api/settings", {"config": changes, "profile": {}})
     return {"added": added}
 

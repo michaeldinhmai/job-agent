@@ -33,8 +33,12 @@ it again, open [Settings](#settings) and click **Use the quick setup
 instead**.
 
 **Why don't I see any jobs?**
-job-agent only searches the companies you add.
-1. Open [Settings](#settings) and go to **Sources**.
+job-agent only searches the companies you add. The top of **Sources** in
+[Settings](#settings) says what it's searching, for example "Searching 12
+companies on 3 job sites", and turns orange when nothing is.
+1. Open [Settings](#settings) and go to **Sources**. Each job site
+   (Greenhouse, Lever, Ashby and others) has an on/off switch. A site that's
+   on but has no companies searches nothing, and says so under its switch.
 2. Click **Find companies for me** (or paste a list of companies) under
    **Find companies hiring for your titles**, or look up one company with
    **Find a company's job board**.

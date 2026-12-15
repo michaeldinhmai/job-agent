@@ -1053,9 +1053,12 @@ let settingsFields = [];
 function fieldInput(f, i) {
   const id = `setting-${i}`;
   const v = f.value;
+  if (f.path === "sources.off") return `<input type="hidden" id="${id}">`;  // read from the switches
   if (f.type === "bool") {
-    return `<label class="checkbox-label"><input type="checkbox" id="${id}" ${v ? "checked" : ""}> ${escapeHtml(f.label)}</label>`;
+    const sw = f.path.startsWith("sources.") ? ` role="switch" class="switch"` : "";
+    return `<label class="checkbox-label"><input type="checkbox" id="${id}"${sw} ${v ? "checked" : ""}> ${escapeHtml(f.label)}</label>`;
   }
+  if (f.type === "list" && f.path.startsWith("sources.")) return sourceInput(f, id);
   let input;
   if (f.type === "list") {
     input = `<textarea id="${id}" rows="4">${escapeHtml((v || []).join("\n"))}</textarea>`;
@@ -1073,8 +1076,66 @@ function fieldInput(f, i) {
   return `<label for="${id}">${escapeHtml(f.label)}</label>${input}`;
 }
 
+const listLines = s => s.split("\n").map(x => x.trim()).filter(Boolean);
+
+// Each company job site (Greenhouse, Lever, ...) gets an on/off switch over its
+// company list. A site with no companies searches nothing, so the line under the
+// switch says so instead of looking "on".
+function sourceInput(f, id) {
+  const ats = f.path.slice(8);
+  const off = (settingsFields.find(x => x.path === "sources.off") || {}).value || [];
+  const site = f.label.replace(/ boards$/, "");
+  return `<label class="checkbox-label"><input type="checkbox" role="switch" class="switch source-on"
+      data-ats="${escapeHtml(ats)}" data-input="${id}" ${off.includes(ats) ? "" : "checked"}> ${escapeHtml(site)}</label>
+    <small class="source-state" data-for="${id}"></small>
+    <div class="source-boards" data-for="${id}">
+      <label for="${id}">Companies on ${escapeHtml(site)}, one per line</label>
+      <textarea id="${id}" rows="4">${escapeHtml((f.value || []).join("\n"))}</textarea>
+    </div>`;
+}
+
+function updateSourceStates() {
+  let sites = 0, companies = 0;
+  document.querySelectorAll(".source-on").forEach(sw => {
+    const n = listLines(document.getElementById(sw.dataset.input).value).length;
+    const state = document.querySelector(`.source-state[data-for="${sw.dataset.input}"]`);
+    document.querySelector(`.source-boards[data-for="${sw.dataset.input}"]`).classList.toggle("hidden", !sw.checked);
+    state.classList.toggle("warn", sw.checked && !n);
+    state.textContent = !sw.checked ? "Off: not searched." + (n ? ` Your ${n} saved compan${n === 1 ? "y stays" : "ies stay"} here.` : "")
+      : !n ? "On, but no companies yet, so nothing is searched. Add some below, or use the company finders above."
+      : `On: searching ${n} compan${n === 1 ? "y" : "ies"}.`;
+    if (sw.checked && n) { sites++; companies += n; }
+  });
+  const feed = settingsFields.findIndex(f => f.path === "sources.remoteok");
+  const feedOn = feed >= 0 && document.getElementById(`setting-${feed}`).checked;
+  const sum = document.getElementById("sources-summary");
+  if (!sum) return;
+  sum.classList.toggle("warn", !sites && !feedOn);
+  sum.textContent = !sites && !feedOn
+    ? "Nothing is being searched: switch on a job site and add companies, or turn on the RemoteOK feed."
+    : `Searching ${companies} compan${companies === 1 ? "y" : "ies"} on ${sites} job site${sites === 1 ? "" : "s"}` +
+      (feedOn ? ", plus the RemoteOK feed." : ".");
+}
+
+// Adds a company to a job site's list and switches that site on. Unsaved until Save.
+function addBoard(ats, slug) {
+  const sw = document.querySelector(`.source-on[data-ats="${CSS.escape(ats)}"]`);
+  if (!sw) return;
+  const area = document.getElementById(sw.dataset.input);
+  const lines = listLines(area.value);
+  if (!lines.includes(slug)) area.value = [...lines, slug].join("\n");
+  sw.checked = true;
+  updateSourceStates();
+}
+
 function readField(f, i) {
   const el = document.getElementById(`setting-${i}`);
+  if (f.path === "sources.off") {
+    const switches = [...document.querySelectorAll(".source-on")];
+    const shown = switches.map(sw => sw.dataset.ats);
+    return [...(f.value || []).filter(a => !shown.includes(a)),
+            ...switches.filter(sw => !sw.checked).map(sw => sw.dataset.ats)];
+  }
   if (f.type === "bool") return el.checked;
   if (f.type === "int") return el.value === "" ? 0 : Math.trunc(Number(el.value));
   if (f.type === "list") return el.value.split("\n").map(s => s.trim()).filter(Boolean);
@@ -1108,6 +1169,11 @@ async function loadSettings() {
     `</fieldset>`).join("") +
     `<div class="settings-actions"><button type="submit" class="primary">Save settings</button>` +
     `<span id="settings-output" class="action-output"></span></div>`;
+  const sourcesLegend = [...document.querySelectorAll("#settings-form legend")].find(l => l.textContent === "Sources");
+  sourcesLegend?.insertAdjacentHTML("afterend", `<p id="sources-summary" class="sources-summary"></p>`);
+  document.querySelectorAll(".source-on, .source-boards textarea, input.switch")
+    .forEach(el => el.addEventListener("input", updateSourceStates));
+  updateSourceStates();
   loadSuggestions();
   loadBoardFinder();
   loadTitleSuggester();
@@ -1381,8 +1447,9 @@ function loadTitleSuggester() {
 function showSetupWizard() {
   const field = path => settingsFields.find(f => f.path === path) || {};
   const boards = {};  // ats -> Set of slugs, starting from what's already saved
-  settingsFields.filter(f => f.path.startsWith("sources.") && f.type === "list")
+  settingsFields.filter(f => f.path.startsWith("sources.") && f.path !== "sources.off" && f.type === "list")
     .forEach(f => { boards[f.path.slice(8)] = new Set(f.value || []); });
+  const savedBoards = Object.fromEntries(Object.entries(boards).map(([a, s]) => [a, s.size]));
   openModal(`
     <h2>Welcome to job-agent</h2>
     <p class="hint">Four quick questions and you'll see your first listings. You can change everything later in Settings.</p>
@@ -1538,6 +1605,8 @@ function showSetupWizard() {
       ...(suggestedKeywords || {}),
     };
     for (const [ats, slugs] of Object.entries(boards)) config["sources." + ats] = [...slugs];
+    // Companies picked here switch their job site back on.
+    config["sources.off"] = (field("sources.off").value || []).filter(a => (boards[a]?.size || 0) <= (savedBoards[a] || 0));
     const profile = { "name.first": $("wz-first").value.trim(), "name.last": $("wz-last").value.trim(),
                       "email": $("wz-email").value.trim() };
     $("wz-next").disabled = true;
@@ -1700,7 +1769,7 @@ function companyFinder(box, getSearch, onAdd) {
 // Find a company's job board: the server probes the supported ATS APIs for
 // slugs derived from the name. "Add" appends the slug to that source's list.
 function loadBoardFinder() {
-  const sources = [...document.querySelectorAll("#settings-form legend")].find(l => l.textContent === "Sources");
+  const sources = document.getElementById("sources-summary");
   if (!sources) return;
   sources.insertAdjacentHTML("afterend", `
     <div class="setting board-finder">
@@ -1732,10 +1801,7 @@ function loadBoardFinder() {
       </div>`).join("");
     out.querySelectorAll("button").forEach(btn => btn.addEventListener("click", () => {
       const b = data.boards[btn.dataset.i];
-      const idx = settingsFields.findIndex(f => f.file === "config" && f.path === "sources." + b.ats);
-      const area = document.getElementById(`setting-${idx}`);
-      const lines = area.value.split("\n").map(s => s.trim()).filter(Boolean);
-      if (!lines.includes(b.slug)) area.value = [...lines, b.slug].join("\n");
+      addBoard(b.ats, b.slug);
       btn.disabled = true;
       btn.textContent = "Added — save to keep";
     }));
@@ -1757,12 +1823,7 @@ function loadBoardFinder() {
     titles: valueOf("titles.include"), avoid: valueOf("companies.exclude"),
     cities: valueOf("locations.local_cities"), us_only: valueOf("locations.united_states_only"),
   }), picked => {
-    picked.forEach(b => {
-      const idx = settingsFields.findIndex(f => f.file === "config" && f.path === "sources." + b.ats);
-      const area = document.getElementById(`setting-${idx}`);
-      const lines = area.value.split("\n").map(s => s.trim()).filter(Boolean);
-      if (!lines.includes(b.slug)) area.value = [...lines, b.slug].join("\n");
-    });
+    picked.forEach(b => addBoard(b.ats, b.slug));
     const out = document.getElementById("settings-output");
     out.textContent = `Added ${picked.length} compan${picked.length === 1 ? "y" : "ies"}. Click Save settings to keep them.`;
     out.className = "action-output warn";

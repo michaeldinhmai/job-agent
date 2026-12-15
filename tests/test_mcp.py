@@ -90,9 +90,14 @@ def the_server_speaks_mcp_over_stdio_and_shares_the_dashboards_data():
 
             err, msg = s.call("add_companies", boards=[{"ats": "evil.example/x", "slug": "a"}])
             assert err and "not a board" in msg
+            cfg = json.loads((home / "config.json").read_text(encoding="utf-8"))
+            cfg.setdefault("sources", {})["off"] = ["greenhouse", "lever"]
+            (home / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
             err, r = s.call("add_companies", boards=[{"ats": "greenhouse", "slug": "contoso"}])
             assert r == {"added": ["greenhouse:contoso"]}, r
-            assert "contoso" in s.call("search_settings")[1]["boards"]["greenhouse"]
+            got = s.call("search_settings")[1]
+            assert "contoso" in got["boards"]["greenhouse"] and "off" not in got["boards"], got
+            assert got["job_sites_off"] == ["lever"], "adding a company switches its job site back on"
         finally:
             s.close()
         # The dashboard reads the very same data.
