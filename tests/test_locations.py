@@ -104,8 +104,31 @@ def _onsite_risk_checks() -> int:
     return failures
 
 
+# (location string, states a remote posting can be worked from) — None = not
+# a remote posting this can place; set() = remote anywhere in the US.
+REMOTE_STATE_CASES = [
+    ("Remote - OK; Remote - TX", {"OK", "TX"}),
+    ("Remote, Texas, United States, AMER", {"TX"}),
+    ("Remote - Chicago; Remote - MN", {"IL", "MN"}),
+    ("Remote - D.C., USA; Remote - Maryland, USA", {"DC", "MD"}),
+    ("Remote - NJ Metro; Remote - NYC", {"NJ", "NY"}),
+    ("Remote U.S.", set()),
+    ("USA , Remote", set()),
+    ("Remote - US", set()),
+    ("Remote", set()),
+    ("Remote - Thailand", None),
+    ("Remote - SF Bay Area", None),
+    ("Austin, TX", None),
+]
+
+
 def run_cases() -> int:
     failures = 0
+    for text, expected in REMOTE_STATE_CASES:
+        got = locations.remote_states(text)
+        ok = got == expected
+        failures += not ok
+        print(f"{'ok  ' if ok else 'FAIL'} remote in {sorted(got) if got is not None else None} {text!r}")
     for text, expected in CASES:
         got = locations.classify(text)
         ok = got == expected

@@ -50,6 +50,12 @@ companies on 3 job sites", and turns orange when nothing is.
 A matching job title counts most, then location, then your keywords. Click
 any job to see why it got its score.
 
+**Why was a remote job left out?**
+Some remote jobs are open only in certain states, such as "Remote - OK;
+Remote - TX". Set **Your state** in [Settings](#settings) under **Location**
+and those jobs are kept when your state is listed. Without it, they're kept
+wherever they are.
+
 **The ranking looks wrong. How do I fix it?**
 1. Click a job and read **Why it matched**.
 2. In [Settings](#settings), change your job titles or keyword weights.

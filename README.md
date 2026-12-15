@@ -81,7 +81,8 @@ every option:
 1. **Search:** enter the job titles you want (one per line). Optionally add
    keyword weights, words that should reject a listing, and companies to hide.
 2. **Location:** US-only or not, whether to keep listings with no location,
-   and optional local cities (only remote jobs or jobs in those cities are kept).
+   optional local cities (only remote jobs or jobs in those cities are kept), and
+   your state (remote jobs open only in certain states are kept when yours is one).
 3. **Sources:** type a company name into **Find a company's job board** and
    click **Add** on what it finds, or let **Find companies hiring for your
    titles** suggest a wide range of companies (see below). You can also paste

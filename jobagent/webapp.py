@@ -129,6 +129,8 @@ SETTINGS_FIELDS = [
     ("config", "locations.unknown_ok", "bool", "Keep listings with no location", "", "Location"),
     ("config", "locations.local_cities", "list", "Local cities",
      "One per line. If set, only remote jobs or jobs in these cities are kept.", "Location"),
+    ("config", "locations.home_state", [""] + geo.US_STATES, "Your state",
+     "Remote jobs open only in certain states are kept when yours is one of them.", "Location"),
     ("config", "sources.greenhouse", "list", "Greenhouse boards",
      "Company slug from job-boards.greenhouse.io/<slug>", "Sources"),
     ("config", "sources.lever", "list", "Lever boards", "Slug from jobs.lever.co/<slug>", "Sources"),
