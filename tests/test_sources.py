@@ -456,5 +456,44 @@ def _workday_by_title():
         assert "limiting requests" in str(e), e
     assert list(sources.fetch_all({"sources": {}})) == [], "no sources configured, nothing runs"
 
+
+def _icims_card(n, title, place="US-OH-Columbus"):
+    return (f'<li class="iCIMS_JobCardItem"><div class="col-xs-12 title">'
+            f'<a href="https://careers-contoso.icims.com/jobs/{n}/x/job?in_iframe=1" class="iCIMS_Anchor" '
+            f'title="{n} - {title}"><h3>{title}</h3></a></div>'
+            f'<div class="col-xs-12 description">Short teaser {n}</div>'
+            f'<dl><dt><span class="sr-only field-label">Job Locations</span></dt>'
+            f'<dd class="iCIMS_JobHeaderData"><span>{place}</span></dd></dl></li>')
+
+
+@check("icims: search pages are followed by their next link; descriptions only for matching titles")
+def _icims_by_title():
+    pages = {"0": '<link rel="next" href="https://careers-contoso.icims.com/jobs/search?pr=1&amp;in_iframe=1">'
+                  + _icims_card(11, "Data Analyst") + _icims_card(12, "Payroll Clerk &amp; Admin"),
+             "1": _icims_card(13, "Senior Data Analyst", "Remote")}
+    asked = []
+
+    def handler(request):
+        asked.append(str(request.url))
+        if "/jobs/search" in request.url.path:
+            return httpx.Response(200, text=pages[request.url.params.get("pr", "0")])
+        return httpx.Response(200, text='<div class="iCIMS_JobContent">SQL and dashboards</div><script>x()</script>')
+
+    c = httpx.Client(transport=httpx.MockTransport(handler))
+    rows = list(sources.fetch_icims(c, "careers-contoso", ["data analyst"], ["data analyst"]))
+    assert [r["title"] for r in rows] == ["Data Analyst", "Payroll Clerk & Admin", "Senior Data Analyst"], rows
+    assert rows[0]["url"] == "https://careers-contoso.icims.com/jobs/11/x/job"
+    assert rows[0]["company"] == "contoso" and rows[2]["location"] == "Remote"
+    assert "SQL" in rows[0]["description"] and "x()" not in rows[0]["description"]
+    assert rows[1]["description"] == "Short teaser 12", "non-matching jobs keep the teaser, no extra request"
+    assert sum("/jobs/search" not in u for u in asked) == 2, asked
+
+    busy = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(429)))
+    try:
+        list(sources.fetch_icims(busy, "careers-contoso", ["data analyst"], []))
+        raise AssertionError("a 429 should fail the portal")
+    except RuntimeError as e:
+        assert "limiting requests" in str(e), e
+
 if __name__ == "__main__":
     main()

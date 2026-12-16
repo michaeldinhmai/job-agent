@@ -93,7 +93,7 @@ def check(names: list[str], config: dict, why: dict | None = None) -> dict:
     """Look up each company's job board. Returns {"companies": [...], "avoided": [...],
     "not_found": [...]}, companies with the most matching openings first."""
     avoid = {_key(c) for c in (config.get("companies", {}) or {}).get("exclude", [])}
-    have = {(ats, s.lower()) for ats in sources.BOARD_PROBES
+    have = {(ats, s.lower()) for ats in [*sources.BOARD_PROBES, "icims"]
             for s in (config.get("sources", {}) or {}).get(ats, []) if isinstance(s, str)}
     titles = [t for t in (config.get("titles", {}) or {}).get("include", []) if t.strip()]
     avoided = [n for n in names if _key(n) in avoid]

@@ -295,6 +295,87 @@ def fetch_workday_titles(client: httpx.Client, w: dict, searches: list[str], tit
                 yield job
 
 
+# ---------- iCIMS: every employer has its own portal, careers-acme.icims.com ----------
+# No public JSON; the job search page (as served inside the careers-site iframe)
+# lists 20 jobs a page as cards, each with a link titled "<id> - <job title>".
+ICIMS_PORTAL = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
+_ICIMS_LINK = re.compile(
+    r'<a href="(https://[a-z0-9-]+\.icims\.com/jobs/(\d+)/[^"?]*/job)[^"]*"[^>]*?\btitle="\d+ - ([^"]+)"')
+_ICIMS_LOCATION = re.compile(r"Job Locations?</span>.*?<dd[^>]*>(.*?)</dd>", re.S)
+_ICIMS_TEASER = re.compile(r'class="col-xs-12 description">(.*?)</div>', re.S)
+_ICIMS_NEXT = re.compile(r'<link rel="next" href="([^"]+)"')
+
+
+def icims_jobs(page: str) -> list[dict]:
+    """The job cards on one iCIMS search page: [{"id", "title", "url", "location", "teaser"}]."""
+    from html import unescape
+    links = list(_ICIMS_LINK.finditer(page))
+    out = []
+    for i, m in enumerate(links):
+        card = page[m.end(): links[i + 1].start() if i + 1 < len(links) else len(page)]
+        loc, teaser = _ICIMS_LOCATION.search(card), _ICIMS_TEASER.search(card)
+        out.append({"id": m[2], "title": unescape(m[3]).strip(), "url": m[1],
+                    "location": clean(loc[1]) if loc else "",
+                    "teaser": clean(teaser[1], 500) if teaser else ""})
+    return out
+
+
+def icims_search(client: httpx.Client, portal: str, search: str = "", timeout=TIMEOUT):
+    """Yield the job cards an iCIMS portal returns for a search, page by page."""
+    from html import unescape
+    from urllib.parse import quote
+    url = (f"https://{portal}.icims.com/jobs/search?ss=1&in_iframe=1"
+           f"&searchKeyword={quote(search)}")
+    seen: set[str] = set()
+    for _ in range(10):  # ponytail: 200 jobs per search is plenty for one job title
+        resp = client.get(url, headers=HEADERS, timeout=timeout, follow_redirects=True)
+        if resp.status_code == 429:
+            raise RuntimeError("iCIMS is limiting requests from this computer. "
+                               "It usually clears within an hour; try again later.")
+        resp.raise_for_status()
+        fresh = [j for j in icims_jobs(resp.text) if j["id"] not in seen]
+        if not fresh:
+            return
+        seen.update(j["id"] for j in fresh)
+        yield from fresh
+        nxt = _ICIMS_NEXT.search(resp.text)
+        if not nxt:
+            return
+        url = unescape(nxt[1])
+
+
+def _icims_description(client: httpx.Client, url: str) -> str:
+    try:
+        page = client.get(url + "?in_iframe=1", headers=HEADERS, timeout=TIMEOUT,
+                          follow_redirects=True).text
+    except httpx.HTTPError:
+        return ""
+    start = page.find("iCIMS_JobContent")
+    return clean(re.sub(r"<script.*?</script>", " ", page[start:], flags=re.S)) if start >= 0 else ""
+
+
+def fetch_icims(client: httpx.Client, portal: str, searches: list[str], titles: list[str]):
+    """One iCIMS portal, searched once per job title; a job whose title matches
+    gets its description too (one request each)."""
+    from .matcher import has
+    seen = set()
+    for search in searches:
+        for job in icims_search(client, portal, search):
+            if job["url"] in seen:
+                continue
+            seen.add(job["url"])
+            match = titles and any(has(t, job["title"].lower()) for t in titles)
+            yield {
+                "source": f"icims:{portal}",
+                "company": portal.split("-", 1)[-1],
+                "title": job["title"],
+                "location": job["location"],
+                "url": job["url"],
+                "description": (_icims_description(client, job["url"]) if match else "") or job["teaser"],
+                "posted_at": None,
+            }
+
+
 def _workday_description(client, base: str, tenant: str, site: str, path: str) -> str:
     """One extra request per posting — only worth it when you need the body."""
     try:
@@ -659,6 +740,10 @@ def fetch_all(config: dict, only: str | None = None):
             searches = [w["search"]] if w.get("search") else (wanted or [""])
             plan.append((f"workday:{w['tenant']}",
                          lambda c, w=w, s=searches: fetch_workday_titles(c, w, s, wanted)))
+    for portal in boards("icims"):
+        if ICIMS_PORTAL.fullmatch(str(portal)):
+            plan.append((f"icims:{portal}",
+                         lambda c, p=portal: fetch_icims(c, p, wanted or [""], wanted)))
     for company in boards("smartrecruiters"):
         plan.append(
             (f"smartrecruiters:{company}", lambda c, x=company: fetch_smartrecruiters(c, x, wanted))
@@ -762,11 +847,22 @@ def find_boards(company: str, client: httpx.Client | None = None,
         matching = sum(any(has(t, name) for t in titles) for name in names) if titles else 0
         return {"ats": ats, "slug": slug, "jobs": n, "matching": matching} if n else None
 
+    def probe_icims(portal):  # iCIMS portals are usually careers-<company>
+        try:
+            jobs = list(islice(icims_search(client, portal, "", 8.0), 20))
+        except Exception:  # noqa: BLE001
+            jobs = []
+        matching = sum(any(has(t, j["title"].lower()) for t in titles) for j in jobs) if titles else 0
+        return {"ats": "icims", "slug": portal, "jobs": len(jobs), "matching": matching} if jobs else None
+
+    from itertools import islice
+    portals = [f"careers-{s}" for s in board_slug_candidates(company)[:2]]
     own_client = client is None
     client = client or httpx.Client()
     try:
         with ThreadPoolExecutor(max_workers=8) as pool:
             hits = [h for h in pool.map(probe, probes) if h]
+            hits += [h for h in pool.map(probe_icims, portals) if h]
     finally:
         if own_client:
             client.close()

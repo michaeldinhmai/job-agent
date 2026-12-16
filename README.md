@@ -196,8 +196,9 @@ feedback; only what *you* ignore does.
 
 Most companies post jobs through an applicant-tracking system, and job-agent
 reads each company's board directly. **Find a company's job board** checks
-Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee and Workable for a board
-matching the name you type and lists the ones with open jobs. To add a
+Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee, Workable and iCIMS for a
+board matching the name you type and lists the ones with open jobs. iCIMS
+portals are searched once per job title, like Workday sites. To add a
 Workday site, take it from the careers page address:
 `acme.wd5.myworkdayjobs.com/AcmeCareers` goes under **Workday sites** as
 `acme.wd5/AcmeCareers`. Each Workday site is searched once per job title.

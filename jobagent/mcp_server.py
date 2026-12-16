@@ -209,7 +209,7 @@ def add_companies(boards: list[dict]) -> dict:
     changes, added = {}, []
     for b in boards[:60]:
         ats, slug = str(b.get("ats", "")), str(b.get("slug", ""))
-        if ats not in sources.BOARD_PROBES or not re.fullmatch(r"[A-Za-z0-9-]{1,80}", slug):
+        if ats not in [*sources.BOARD_PROBES, "icims"] or not re.fullmatch(r"[A-Za-z0-9-]{1,80}", slug):
             raise ToolError(f"not a board from check_companies: {json.dumps(b)[:120]}")
         lst = changes.setdefault(f"sources.{ats}", list(current.get(f"sources.{ats}") or []))
         if slug not in lst:

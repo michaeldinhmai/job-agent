@@ -5,6 +5,8 @@ Run: python tests/test_directory.py
 """
 
 import json
+
+import httpx
 import tempfile
 import time
 from pathlib import Path
@@ -28,6 +30,8 @@ def board_names_come_off_each_job_sites_urls():
         ("recruitee", "https://tailspin.recruitee.com/o/engineer", "tailspin"),
         ("recruitee", "https://www.recruitee.com/", None),
         ("lever", "https://jobs.lever.co/bad%20name", None),
+        ("icims", "https://careers-contoso.icims.com/jobs/1234/data-analyst/job", "careers-contoso"),
+        ("icims", "https://www.icims.com/products", None),
     ]
     for ats, url, want in cases:
         got = directory.board_from_url(ats, url)
@@ -165,6 +169,25 @@ def sweep_saves_companies_hiring_for_the_titles():
         assert saved["off"] == ["ashby"], "a site that gains companies is switched back on"
         assert json.loads((Path(tmp) / "sweep.json").read_text())["added"] == 1
         assert said[-1] == "3 of 3 companies checked, 1 hiring for your titles"
+
+        icims = {"careers-tailspin": '<a href="https://careers-tailspin.icims.com/jobs/7/data-analyst/job" '
+                                     'title="7 - Data Analyst">',
+                 "careers-fabrikam": '<a href="https://careers-fabrikam.icims.com/jobs/8/accountant/job" '
+                                     'title="8 - Accountant">'}
+
+        def portal(request):
+            return httpx.Response(200, text=icims.get(request.url.host.split(".")[0], ""))
+
+        config.write_text(json.dumps({"titles": {"include": ["data analyst"]}, "sources": {}}))
+        real = _swap(SWEEP_FILE=Path(tmp) / "sweep.json",
+                     load=lambda: {"boards": {"icims": ["careers-tailspin", "careers-fabrikam"]}})
+        directory.httpx.Client = lambda **kw: real_client(transport=httpx.MockTransport(portal), **kw)
+        try:
+            result = directory.sweep(config, progress=said.append)
+        finally:
+            directory.httpx.Client = real_client
+            _swap(**real)
+        assert result == {"checked": 2, "added": {"icims": ["careers-tailspin"]}}, result
 
         config.write_text(json.dumps({"titles": {}}))
         try:

@@ -713,6 +713,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("directory", help="the list of companies on each job site: status, refresh, or sweep (save the ones hiring for your titles)")
     p.add_argument("directory_command", choices=["status", "refresh", "sweep"], nargs="?", default="status")
     p.add_argument("--crawls", type=int, default=2, help="how many recent Common Crawl crawls to read")
+    p.add_argument("--site", action="append", help="refresh only this job site (repeatable)")
     p.add_argument("--out", help="where to write the list (default: your job-agent data folder)")
     p.set_defaults(func=cmd_directory)
 
@@ -829,7 +830,7 @@ def cmd_directory(args) -> int:
     if args.directory_command == "refresh":
         print("Reading Common Crawl's index for company job boards. This takes a while.")
         try:
-            data = directory.refresh(Path(args.out) if args.out else None, crawls=args.crawls)
+            data = directory.refresh(Path(args.out) if args.out else None, crawls=args.crawls, sites=args.site)
         except RuntimeError as exc:
             print(exc)
             return 1

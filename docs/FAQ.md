@@ -98,8 +98,9 @@ is plenty; job-agent reminds you when it has been longer than that.
 **What is the company list?**
 No job site publishes the companies that use it, so job-agent comes with its
 own list: thousands of companies on Greenhouse, Lever, Ashby,
-SmartRecruiters, Recruitee and Workable, gathered from Common Crawl, a free
-public archive of the web. To get a newer one, open **About the company
+SmartRecruiters, Recruitee, Workable and iCIMS, gathered from Common Crawl, a
+free public archive of the web. iCIMS is common among mid-size and large
+employers. To get a newer one, open **About the company
 list** at the top of **Sources** in [Settings](#settings) and click **Update
 company list**. It takes about an hour in the background, so you can keep
 working.

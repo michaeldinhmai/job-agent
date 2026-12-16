@@ -142,6 +142,8 @@ SETTINGS_FIELDS = [
      "Subdomain from <slug>.recruitee.com", "Sources"),
     ("config", "sources.workable", "list", "Workable boards",
      "Slug from apply.workable.com/<slug>", "Sources"),
+    ("config", "sources.icims", "list", "iCIMS boards",
+     "Subdomain from <slug>.icims.com, e.g. careers-acme", "Sources"),
     ("config", "sources.workday", "list", "Workday sites",
      "From the careers page address: <company>.wd5.myworkdayjobs.com/<site> is written company.wd5/site",
      "Sources"),
