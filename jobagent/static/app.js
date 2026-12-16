@@ -1707,9 +1707,12 @@ function loadDirectorySetting() {
     <div class="setting" id="directory-setting">
       <label>Company list</label>
       <small id="directory-status">Loading…</small>
-      <div><button type="button" id="directory-refresh">Refresh company list</button></div>
-      <small>Reads a public web archive (Common Crawl) for companies using each job site.
-        It takes a while; you can keep using job-agent meanwhile.</small>
+      <div class="mail-row"><button type="button" id="directory-sweep">Search all companies</button>
+        <button type="button" id="directory-refresh">Refresh company list</button></div>
+      <small><b>Search all companies</b> checks every company on the list for open jobs matching your
+        job titles, in any location, and saves the ones hiring, so your daily check covers them.
+        It takes a few minutes. <b>Refresh company list</b> reads a public web archive (Common Crawl)
+        for companies using each job site; it takes longer. You can keep using job-agent meanwhile.</small>
     </div>`);
   const status = document.getElementById("directory-status");
   const button = document.getElementById("directory-refresh");
@@ -1723,14 +1726,65 @@ function loadDirectorySetting() {
     status.className = d.error ? "field-error" : "";
     status.textContent = d.running ? `Refreshing: ${d.progress}` : d.error ? `Refresh failed: ${d.error} ${known}` : known;
     button.disabled = d.running;
+    document.getElementById("directory-sweep").disabled = d.sweep.running;
     if (d.running) setTimeout(show, 3000);
   };
+  document.getElementById("directory-sweep").addEventListener("click", async () => {
+    await startSweep();
+    show();
+  });
   button.addEventListener("click", async () => {
     button.disabled = true;
     await fetch("/api/directory/refresh", { method: "POST" });
     show();
   });
   show();
+}
+
+// Search all companies: checks every company on the company list for jobs
+// matching the user's titles and saves those hiring. The note above the job
+// list shows progress, then finds their jobs; between searches it reminds
+// the user once the last search is over a month old.
+async function startSweep() {
+  const res = await fetch("/api/directory/sweep", { method: "POST" });
+  if (!res.ok) showActionOutput("Save your job titles in Settings first, then search all companies.", "error");
+  sessionStorage.setItem("sweep-started", "1");
+  loadSweepNote();
+}
+async function loadSweepNote() {
+  const note = document.getElementById("sweep-note");
+  let d;
+  try { d = (await (await fetch("/api/directory")).json()).sweep; } catch { return; }
+  const watching = sessionStorage.getItem("sweep-started");
+  const line = (text, button) => {
+    note.innerHTML = `<div class="reminder"><span class="reminder-text">${text}</span>${button || ""}</div>`;
+    note.classList.remove("hidden");
+  };
+  if (d.running) {
+    line(`<b>Searching all companies for your job titles.</b> <span class="hint">${escapeHtml(d.progress)}</span>`);
+    setTimeout(loadSweepNote, 5000);
+    return;
+  }
+  if (watching) {
+    sessionStorage.removeItem("sweep-started");
+    if (d.error) {
+      line(`<b>Search of all companies stopped:</b> ${escapeHtml(d.error)}`);
+      return;
+    }
+    if (d.result) {
+      line(`<b>Searched ${d.result.checked.toLocaleString()} companies:</b> ${d.result.added.toLocaleString()} ` +
+        `hiring for your titles, added to your search.` + (d.result.added ? " Finding their jobs now." : ""));
+      if (d.result.added) runAction("ingest");
+      return;
+    }
+  }
+  const days = d.last ? Math.floor((Date.now() - new Date(d.last.date)) / 864e5) : null;
+  if (days !== null && days < 30) { note.classList.add("hidden"); return; }
+  line(days === null
+    ? `<b>Find more companies hiring for your titles.</b> <span class="hint">job-agent can check every company on its list (a few minutes, in the background).</span>`
+    : `<b>Last searched all companies ${days} days ago.</b> <span class="hint">New companies may be hiring for your titles.</span>`,
+    `<button type="button" id="sweep-start">Search all companies</button>`);
+  document.getElementById("sweep-start").addEventListener("click", startSweep);
 }
 
 // Find a company's job board: the server probes the supported ATS APIs for
@@ -1844,7 +1898,9 @@ function tabFromAddress() {
 window.addEventListener("hashchange", tabFromAddress);
 tabFromAddress();
 // First run (no config.json/profile.json yet): open straight onto Settings.
-loadSettings().then(s => { if (!s.configured) { showTab("settings"); showSetupWizard(); } });
+loadSettings().then(s => {
+  if (!s.configured) { showTab("settings"); showSetupWizard(); } else loadSweepNote();
+});
 loadSummary();
 applyDefaultScoreFilter().then(loadJobs);
 loadContacts();

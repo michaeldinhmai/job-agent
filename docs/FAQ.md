@@ -84,6 +84,15 @@ the web. A list comes with job-agent. To get a newer one, click **Refresh
 company list** under **Sources** in [Settings](#settings). It takes a while
 and runs in the background, so you can keep working.
 
+**How do I find companies without adding them one by one?**
+Click **Search all companies** above your job list or under **Sources** in
+[Settings](#settings). job-agent checks every company on its company list for
+open jobs whose title matches yours, in any location, and adds the ones
+hiring to your search. Your daily check then looks at them every day, so new
+jobs there show up right away. It takes a few minutes in the
+background. Once a month is plenty; job-agent reminds you when it has been
+longer than that.
+
 **Can I keep certain companies out?**
 Yes. List them under **Companies to hide** in [Settings](#settings). Their
 jobs are hidden, and they're never suggested when you look for companies.

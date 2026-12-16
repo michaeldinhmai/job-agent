@@ -115,5 +115,64 @@ def settings_runs_a_refresh_in_the_background():
         directory.refresh, directory.load = real
 
 
+@check
+def sweep_saves_companies_hiring_for_the_titles():
+    jobs = {"https://boards-api.greenhouse.io/v1/boards/contoso/jobs":
+                {"jobs": [{"title": "Data Analyst, Columbus"}]},
+            "https://boards-api.greenhouse.io/v1/boards/fabrikam/jobs":
+                {"jobs": [{"title": "Senior Data Analyst Intern"}, {"title": "Accountant"}]},
+            "https://api.lever.co/v0/postings/northwind?mode=json": [{"text": "Data Analyst"}]}
+
+    class Answer:
+        def __init__(self, url):
+            self.status_code = 200 if url in jobs else 404
+            self.url = url
+
+        def json(self):
+            return jobs[self.url]
+
+    class Client:
+        def __init__(self, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            pass
+
+        def get(self, url, **kw):
+            return Answer(url)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        config = Path(tmp) / "config.json"
+        config.write_text(json.dumps({
+            "titles": {"include": ["data analyst"], "exclude": ["intern"]},
+            "sources": {"lever": ["northwind"], "greenhouse": [], "off": ["greenhouse", "ashby"]}}))
+        real = _swap(SWEEP_FILE=Path(tmp) / "sweep.json", load=lambda: {"boards": {
+            "greenhouse": ["contoso", "fabrikam", "tailspin"], "lever": ["northwind"], "ashby": []}})
+        real_client = directory.httpx.Client
+        directory.httpx.Client = Client
+        said = []
+        try:
+            result = directory.sweep(config, progress=said.append)
+        finally:
+            directory.httpx.Client = real_client
+            _swap(**real)
+        assert result == {"checked": 3, "added": {"greenhouse": ["contoso"]}}, result
+        saved = json.loads(config.read_text())["sources"]
+        assert saved["greenhouse"] == ["contoso"] and saved["lever"] == ["northwind"]
+        assert saved["off"] == ["ashby"], "a site that gains companies is switched back on"
+        assert json.loads((Path(tmp) / "sweep.json").read_text())["added"] == 1
+        assert said[-1] == "3 of 3 companies checked, 1 hiring for your titles"
+
+        config.write_text(json.dumps({"titles": {}}))
+        try:
+            directory.sweep(config)
+            assert False, "no titles, no sweep"
+        except ValueError:
+            pass
+
+
 if __name__ == "__main__":
     main()

@@ -260,7 +260,7 @@ def _workday_description(client, base: str, tenant: str, site: str, path: str) -
         return ""
 
 
-def fetch_smartrecruiters(client: httpx.Client, company: str):
+def fetch_smartrecruiters(client: httpx.Client, company: str, titles: list[str] | None = None):
     """SmartRecruiters public postings API.
 
     Paginates via limit/offset — a single `?limit=200` call was fine for
@@ -273,8 +273,11 @@ def fetch_smartrecruiters(client: httpx.Client, company: str):
     one extra request per listing, same tradeoff as Workday's optional
     `descriptions=True`, but always on here: without it, salary parsing and
     every description-based keyword boost would be starved for every listing
-    from this source.
+    from this source. With `titles`, only jobs whose title contains one of
+    them get that request: the rest are rejected on title anyway, and a big
+    employer has hundreds of them.
     """
+    from .matcher import has
     limit = 200
     offset = 0
     total = None
@@ -299,7 +302,8 @@ def fetch_smartrecruiters(client: httpx.Client, company: str):
                 "department": dept,
                 "location": loc.get("fullLocation") or ("Remote" if loc.get("remote") else ""),
                 "url": f"https://jobs.smartrecruiters.com/{company}/{job_id}",
-                "description": clean(_smartrecruiters_description(client, company, job_id)),
+                "description": clean(_smartrecruiters_description(client, company, job_id))
+                if not titles or any(has(t, (job.get("name") or "").lower()) for t in titles) else "",
                 "posted_at": job.get("releasedDate"),
             }
         offset += len(content)
@@ -612,9 +616,11 @@ def fetch_all(config: dict, only: str | None = None):
                 ),
             )
         )
+    titles = config.get("titles", {})
+    wanted = titles.get("include", []) + titles.get("include_needs_technical_signal", [])
     for company in src.get("smartrecruiters", []):
         plan.append(
-            (f"smartrecruiters:{company}", lambda c, x=company: fetch_smartrecruiters(c, x))
+            (f"smartrecruiters:{company}", lambda c, x=company: fetch_smartrecruiters(c, x, wanted))
         )
     for company in src.get("recruitee", []):
         plan.append((f"recruitee:{company}", lambda c, x=company: fetch_recruitee(c, x)))
@@ -636,14 +642,19 @@ def fetch_all(config: dict, only: str | None = None):
         plan.append(("torre", lambda c, t=torre: fetch_torre(
             c, t["roles"], t.get("per_role", 60), t.get("descriptions", True))))
 
-    with httpx.Client() as client:
-        for label, fn in plan:
-            if only and only not in label:
-                continue
-            try:
-                yield label, [j for j in fn(client) if j["url"]], None
-            except Exception as exc:  # a dead board shouldn't kill the run
-                yield label, [], exc
+    from concurrent.futures import ThreadPoolExecutor
+
+    def run(item):
+        label, fn = item
+        try:
+            return label, [j for j in fn(client) if j["url"]], None
+        except Exception as exc:  # a dead board shouldn't kill the run
+            return label, [], exc
+
+    # Several boards at once: hundreds of companies one by one take many minutes.
+    # Results still come back in plan order, and the caller writes them on its own thread.
+    with httpx.Client() as client, ThreadPoolExecutor(8) as pool:
+        yield from pool.map(run, [p for p in plan if not only or only in p[0]])
 
 
 # ---------- board finder: company name -> ATS board slugs ----------

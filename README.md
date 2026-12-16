@@ -383,7 +383,7 @@ Everything in the dashboard is also available as `python -m jobagent <command>`:
 | `contact add\|list\|show\|update\|delete` | Manage networking contacts |
 | `mcp` | Run the MCP server (your AI app starts this; see [Use it from Claude](#use-it-from-claude-mcp)) |
 | `mcp-setup [--add-to-claude-desktop]` | Show the MCP settings for this install, or add them to Claude Desktop |
-| `directory [status\|refresh]` | Show the company list (companies known on each job site), or rebuild it from Common Crawl |
+| `directory [status\|refresh\|sweep]` | Show the company list (companies known on each job site), rebuild it from Common Crawl, or search every company on it and save the ones hiring for your titles |
 
 Resume tailoring directly: `python -m jobagent.autotailor generate <id> | batch | purge`.
 

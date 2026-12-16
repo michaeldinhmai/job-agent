@@ -481,37 +481,55 @@ def index():
     return app.send_static_file("index.html")
 
 
-# The company list refresh reads Common Crawl for tens of minutes, so it runs
-# on a thread and the page polls GET /api/directory for progress.
-_directory_job = {"running": False, "progress": "", "error": None}
-_directory_lock = threading.Lock()
+# The company list refresh and the all-companies search each take minutes, so
+# they run on a thread and the page polls GET /api/directory for progress.
+_jobs = {name: {"running": False, "progress": "", "error": None, "result": None}
+         for name in ("refresh", "sweep")}
+_jobs_lock = threading.Lock()
+
+
+def _start(name: str, fn):
+    job = _jobs[name]
+    with _jobs_lock:
+        if job["running"]:
+            return jsonify({"ok": True, "already_running": True})
+        job.update(running=True, progress="Starting…", error=None, result=None)
+
+    def work():
+        try:
+            job["result"] = fn(lambda msg: job.update(progress=msg))
+        except Exception as exc:  # shown in Settings; nothing is lost
+            job["error"] = str(exc) or exc.__class__.__name__
+        finally:
+            job.update(running=False, progress="")
+
+    threading.Thread(target=work, daemon=True).start()
+    return jsonify({"ok": True}), 202
 
 
 @app.get("/api/directory")
 def api_directory():
     d = directory.load()
+    sweep_job = dict(_jobs["sweep"])
+    if sweep_job["result"]:
+        sweep_job["result"] = {"checked": sweep_job["result"]["checked"],
+                               "added": sum(map(len, sweep_job["result"]["added"].values()))}
     return jsonify({"built": d["built"], "source": d["source"],
                     "counts": {ats: len(slugs) for ats, slugs in d["boards"].items()},
-                    **_directory_job})
+                    **{k: v for k, v in _jobs["refresh"].items() if k != "result"},
+                    "sweep": {**sweep_job, "last": directory.last_sweep()}})
 
 
 @app.post("/api/directory/refresh")
 def api_directory_refresh():
-    with _directory_lock:
-        if _directory_job["running"]:
-            return jsonify({"ok": True, "already_running": True})
-        _directory_job.update(running=True, progress="Starting…", error=None)
+    return _start("refresh", lambda progress: directory.refresh(progress=progress))
 
-    def work():
-        try:
-            directory.refresh(progress=lambda msg: _directory_job.update(progress=msg))
-        except Exception as exc:  # shown in Settings; the old list stays
-            _directory_job["error"] = str(exc) or exc.__class__.__name__
-        finally:
-            _directory_job.update(running=False, progress="")
 
-    threading.Thread(target=work, daemon=True).start()
-    return jsonify({"ok": True}), 202
+@app.post("/api/directory/sweep")
+def api_directory_sweep():
+    if not cli.CONFIG_PATH.exists():
+        return jsonify({"ok": False, "error": "not_configured"}), 400
+    return _start("sweep", lambda progress: directory.sweep(progress=progress))
 
 
 @app.get("/api/mcp")

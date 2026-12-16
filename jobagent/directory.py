@@ -150,3 +150,80 @@ def refresh(out: Path | None = None, crawls: int = 2, progress=print) -> dict:
     tmp.write_text(json.dumps(data, separators=(",", ":")) + "\n", encoding="utf-8")
     tmp.replace(out)
     return data
+
+
+# ---------- sweep: which listed companies are hiring for the user's titles ----------
+
+SWEEP_FILE = ROOT / "company_sweep.json"
+
+
+def last_sweep() -> dict | None:
+    """{"date", "checked", "added"} from the last finished sweep, or None."""
+    try:
+        return json.loads(SWEEP_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _hiring(titles: list[str], include: list[str], exclude: list[str]) -> bool:
+    from .matcher import has
+    for t in titles:
+        t = str(t or "").lower()
+        if any(has(x, t) for x in include) and not any(has(x, t) for x in exclude):
+            return True
+    return False
+
+
+def sweep(config_path: Path | None = None, progress=print, workers: int = 8) -> dict:
+    """Check every company on the list that isn't saved yet, and save the ones
+    with at least one open job whose title matches the user's job titles, in
+    any location: daily scans then catch new roles there as they're posted.
+    Reads one cheap job list per company. Returns {"checked", "added": {ats: [slug]}}."""
+    from concurrent.futures import ThreadPoolExecutor
+    from . import cli, sources
+
+    path = config_path or cli.CONFIG_PATH
+    config = json.loads(path.read_text(encoding="utf-8"))
+    titles = config.get("titles", {})
+    include = titles.get("include", []) + titles.get("include_needs_technical_signal", [])
+    if not include:
+        raise ValueError("Add the job titles you want first, then search all companies.")
+    exclude = titles.get("exclude", [])
+    src = config.get("sources", {})
+    saved = {(ats, s.lower()) for ats in sources.BOARD_PROBES for s in src.get(ats, [])}
+    todo = [(ats, slug) for ats, slugs in load()["boards"].items() if ats in sources.BOARD_PROBES
+            for slug in slugs if (ats, slug.lower()) not in saved]
+
+    def check(client, item):
+        ats, slug = item
+        url, _, job_titles = sources.BOARD_PROBES[ats]
+        try:
+            r = client.get(url.format(slug), timeout=10.0, follow_redirects=True)
+            return r.status_code == 200 and _hiring(job_titles(r.json()) or [], include, exclude)
+        except Exception:  # noqa: BLE001 - a dead or odd board is just "not hiring"
+            return False
+
+    added: dict[str, list[str]] = {}
+    with httpx.Client(headers=sources.HEADERS) as client, ThreadPoolExecutor(workers) as pool:
+        for n, (item, hit) in enumerate(zip(todo, pool.map(lambda i: check(client, i), todo)), 1):
+            if hit:
+                added.setdefault(item[0], []).append(item[1])
+            if n % 50 == 0 or n == len(todo):
+                progress(f"{n:,} of {len(todo):,} companies checked, "
+                         f"{sum(map(len, added.values())):,} hiring for your titles")
+
+    if added:  # re-read: Settings may have been saved while this ran
+        # ponytail: last-writer race with a Settings save in the same second; add a file lock if it bites
+        config = json.loads(path.read_text(encoding="utf-8"))
+        src = config.setdefault("sources", {})
+        for ats, slugs in added.items():
+            src[ats] = list(src.get(ats, [])) + [s for s in slugs if s not in src.get(ats, [])]
+        if src.get("off"):  # a site that gains companies is switched back on
+            src["off"] = [a for a in src["off"] if a not in added]
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(config, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        tmp.replace(path)
+    result = {"date": date.today().isoformat(), "checked": len(todo),
+              "added": sum(map(len, added.values()))}
+    SWEEP_FILE.write_text(json.dumps(result) + "\n", encoding="utf-8")
+    return {"checked": len(todo), "added": added}
