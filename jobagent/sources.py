@@ -351,7 +351,11 @@ def _icims_description(client: httpx.Client, url: str) -> str:
     except httpx.HTTPError:
         return ""
     start = page.find("iCIMS_JobContent")
-    return clean(re.sub(r"<script.*?</script>", " ", page[start:], flags=re.S)) if start >= 0 else ""
+    if start < 0:
+        return ""
+    body = page[start:]
+    end = body.lower().find("<script")  # the job text comes before the page's scripts
+    return clean(body if end < 0 else body[:end])
 
 
 def fetch_icims(client: httpx.Client, portal: str, searches: list[str], titles: list[str]):
