@@ -187,6 +187,7 @@ def fetch_workday(
     search: str = "",
     max_pages: int = 5,
     descriptions: bool = False,
+    titles: list[str] | None = None,
 ):
     """Query a Workday-hosted careers site.
 
@@ -200,7 +201,10 @@ def fetch_workday(
 
     Pass `search` to filter server-side; these tenants list thousands of roles
     and paginate 20 at a time, so an unfiltered crawl is a lot of requests.
+    With `titles`, a job whose title contains one of them gets its description
+    too (one request each), the same as `descriptions` for every job.
     """
+    from .matcher import has
     base = f"https://{tenant}.wd{wd}.myworkdayjobs.com"
     api = f"{base}/wday/cxs/{tenant}/{site}/jobs"
     headers = {**HEADERS, "Content-Type": "application/json", "Accept": "application/json"}
@@ -208,14 +212,12 @@ def fetch_workday(
     total = None
 
     for page in range(max_pages):
-        resp = client.post(
-            api,
-            headers=headers,
-            json={"appliedFacets": {}, "limit": limit, "offset": page * limit,
-                  "searchText": search},
-            timeout=TIMEOUT,
-            follow_redirects=True,
-        )
+        resp = _workday_post(client, api, headers,
+                             {"appliedFacets": {}, "limit": limit, "offset": page * limit,
+                              "searchText": search}, TIMEOUT)
+        if resp.status_code == 429:
+            raise RuntimeError("Workday is limiting requests from this computer. "
+                               "It usually clears within an hour; try again later.")
         resp.raise_for_status()
         data = resp.json()
         postings = data.get("jobPostings", [])
@@ -232,7 +234,8 @@ def fetch_workday(
             if not path:
                 continue
             body = ""
-            if descriptions:
+            title = job.get("title", "")
+            if descriptions or (titles and any(has(t, title.lower()) for t in titles)):
                 body = _workday_description(client, base, tenant, site, path)
             yield {
                 "source": f"workday:{tenant}",
@@ -248,6 +251,48 @@ def fetch_workday(
 
         if (page + 1) * limit >= total:
             return
+
+
+# A Workday careers site written on one line, as Settings and the company list
+# keep it: acme.wd5.myworkdayjobs.com/AcmeCareers is "acme.wd5/AcmeCareers".
+WORKDAY_BOARD = re.compile(r"([a-z0-9][a-z0-9-]{0,62})\.wd(\d{1,3})/([A-Za-z0-9_-]{1,100})")
+
+
+def workday_board(entry) -> dict | None:
+    """{"tenant", "wd", "site", ...} from a "tenant.wdN/site" line or a config object."""
+    if isinstance(entry, dict):
+        return entry if entry.get("tenant") and entry.get("site") else None
+    m = WORKDAY_BOARD.fullmatch(str(entry).strip())
+    return {"tenant": m[1].lower(), "wd": int(m[2]), "site": m[3]} if m else None
+
+
+def workday_line(w: dict) -> str:
+    return f"{w['tenant']}.wd{w.get('wd', 5)}/{w['site']}"
+
+
+def _workday_post(client: httpx.Client, url: str, headers: dict, body: dict, timeout) -> httpx.Response:
+    """Workday answers 429 when it's busy; wait as it asks (a few seconds at
+    most) and try again, rather than skip the company."""
+    import time
+    for attempt in range(3):
+        resp = client.post(url, json=body, headers=headers, timeout=timeout, follow_redirects=True)
+        if resp.status_code != 429 or attempt == 2:
+            return resp
+        wait = resp.headers.get("retry-after", "")
+        time.sleep(min(float(wait), 10) if wait.isdigit() else 2 * (attempt + 1))
+    return resp
+
+
+def fetch_workday_titles(client: httpx.Client, w: dict, searches: list[str], titles: list[str]):
+    """One Workday site, searched once per job title so a big employer costs a
+    few requests instead of paging through thousands of roles."""
+    seen = set()
+    for search in searches:
+        for job in fetch_workday(client, w["tenant"], w.get("wd", 5), w["site"], search,
+                                 w.get("max_pages", 5), w.get("descriptions", False), titles):
+            if job["url"] not in seen:
+                seen.add(job["url"])
+                yield job
 
 
 def _workday_description(client, base: str, tenant: str, site: str, path: str) -> str:
@@ -600,29 +645,20 @@ def fetch_all(config: dict, only: str | None = None):
                 ),
             )
         )
+    titles = config.get("titles", {})
+    wanted = titles.get("include", []) + titles.get("include_needs_technical_signal", [])
     for board in boards("greenhouse"):
         plan.append((f"greenhouse:{board}", lambda c, b=board: fetch_greenhouse(c, b)))
     for company in boards("lever"):
         plan.append((f"lever:{company}", lambda c, x=company: fetch_lever(c, x)))
     for board in boards("ashby"):
         plan.append((f"ashby:{board}", lambda c, b=board: fetch_ashby(c, b)))
-    for wd in boards("workday"):
-        plan.append(
-            (
-                f"workday:{wd['tenant']}",
-                lambda c, w=wd: fetch_workday(
-                    c,
-                    w["tenant"],
-                    w.get("wd", 5),
-                    w["site"],
-                    w.get("search", ""),
-                    w.get("max_pages", 5),
-                    w.get("descriptions", False),
-                ),
-            )
-        )
-    titles = config.get("titles", {})
-    wanted = titles.get("include", []) + titles.get("include_needs_technical_signal", [])
+    for entry in boards("workday"):
+        w = workday_board(entry)
+        if w:  # its own search if it has one, else one search per job title
+            searches = [w["search"]] if w.get("search") else (wanted or [""])
+            plan.append((f"workday:{w['tenant']}",
+                         lambda c, w=w, s=searches: fetch_workday_titles(c, w, s, wanted)))
     for company in boards("smartrecruiters"):
         plan.append(
             (f"smartrecruiters:{company}", lambda c, x=company: fetch_smartrecruiters(c, x, wanted))

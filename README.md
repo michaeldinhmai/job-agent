@@ -197,9 +197,14 @@ feedback; only what *you* ignore does.
 Most companies post jobs through an applicant-tracking system, and job-agent
 reads each company's board directly. **Find a company's job board** checks
 Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee and Workable for a board
-matching the name you type and lists the ones with open jobs. Companies on
-Workday or Comeet need a few details from their careers page instead; see the
-comments in [config.example.json](config.example.json).
+matching the name you type and lists the ones with open jobs. To add a
+Workday site, take it from the careers page address:
+`acme.wd5.myworkdayjobs.com/AcmeCareers` goes under **Workday sites** as
+`acme.wd5/AcmeCareers`. Each Workday site is searched once per job title.
+Workday limits automated requests, so keep that list short; for large
+employers, job-alert emails (**Check email**) work better. Comeet companies need a few
+details from their careers page instead; see the comments in
+[config.example.json](config.example.json).
 
 **Find companies hiring for your titles** (in Settings under Sources, and in
 the first-run setup) casts a wide net for you:

@@ -419,6 +419,41 @@ def _fetch_all():
     assert results["lever:globex"][1] is None
     assert only == ["lever:globex"], only
     assert switched == ["lever:globex", "remoteok"], switched
+
+
+@check("workday: Settings lines are searched once per job title, with descriptions only for matches")
+def _workday_by_title():
+    searched, details = [], []
+
+    def handler(request):
+        url = str(request.url)
+        if request.method == "POST":
+            term = json.loads(request.content)["searchText"]
+            searched.append((url, term))
+            jobs = {"data analyst": [{"title": "Data Analyst", "externalPath": "/job/Columbus/Data-Analyst_R1"},
+                                     {"title": "Payroll Clerk", "externalPath": "/job/Columbus/Clerk_R2"}],
+                    "analytics engineer": [{"title": "Data Analyst", "externalPath": "/job/Columbus/Data-Analyst_R1"}]}
+            found = jobs.get(term, [])
+            return httpx.Response(200, json={"total": len(found), "jobPostings": found})
+        details.append(url)
+        return httpx.Response(200, json={"jobPostingInfo": {"jobDescription": "<p>SQL and dashboards</p>"}})
+
+    assert sources.workday_board("contoso.wd5/Careers") == {"tenant": "contoso", "wd": 5, "site": "Careers"}
+    assert sources.workday_board("not a site") is None
+    w = sources.workday_board("contoso.wd5/Careers")
+    c = httpx.Client(transport=httpx.MockTransport(handler))
+    rows = list(sources.fetch_workday_titles(c, w, ["data analyst", "analytics engineer"],
+                                             ["data analyst", "analytics engineer"]))
+    assert [u for u, _ in searched] == ["https://contoso.wd5.myworkdayjobs.com/wday/cxs/contoso/Careers/jobs"] * 2
+    assert [r["title"] for r in rows] == ["Data Analyst", "Payroll Clerk"], "one row per job, even if two searches find it"
+    assert len(details) == 2 and all("Data-Analyst" in u for u in details), details
+    assert "SQL" in rows[0]["description"] and "SQL" not in rows[1]["description"]
+    busy = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(429, headers={"retry-after": "0"})))
+    try:
+        list(sources.fetch_workday_titles(busy, w, ["data analyst"], []))
+        raise AssertionError("a 429 should fail the site")
+    except RuntimeError as e:
+        assert "limiting requests" in str(e), e
     assert list(sources.fetch_all({"sources": {}})) == [], "no sources configured, nothing runs"
 
 if __name__ == "__main__":
