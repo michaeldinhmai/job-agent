@@ -17,7 +17,8 @@ from jobagent import mcp_setup, webapp  # noqa: E402
 
 EXPECTED_TOOLS = {"search_jobs", "get_job", "whats_waiting", "pipeline", "search_settings", "set_job_status",
                   "add_note", "set_next_step", "resolve_email_update", "add_job", "find_new_jobs", "check_email",
-                  "check_companies", "add_companies"}
+                  "check_companies", "add_companies", "company_list",
+                  "search_all_companies"}
 
 
 class Server:
