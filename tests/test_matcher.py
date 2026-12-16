@@ -94,8 +94,31 @@ def run(config: dict, label: str, cases=None) -> int:
     return failures
 
 
+def run_home_state() -> int:
+    """Remote jobs open only in some states are kept for people in them."""
+    print("--- your state ---")
+    config = {"titles": {"include": ["sales engineer"]},
+              "locations": {"united_states_only": True, "local_cities": ["Columbus"], "home_state": "OH"}}
+    cases = [("Remote - KY; Remote - OH", True), ("Remote, Ohio, United States, AMER", True),
+             ("Remote U.S.", True), ("Columbus, OH", True), ("Remote - Minnesota, USA", False),
+             ("Hybrid - Remote, OH", False), ("Denver, CO", False)]
+    failures = 0
+    for where, kept in cases:
+        score, why = matcher.score({"title": "Sales Engineer", "description": "", "location": where}, config)
+        ok = (score >= 0) == kept
+        failures += not ok
+        print(f"{'ok  ' if ok else 'FAIL'} {'kept' if score >= 0 else 'dropped':<8} {where!r} {why}")
+    config["locations"].pop("home_state")
+    score, why = matcher.score({"title": "Sales Engineer", "description": "", "location": "Remote - Minnesota, USA"}, config)
+    ok = score >= 0
+    failures += not ok
+    print(f"{'ok  ' if ok else 'FAIL'} no state set: a remote job in one state is kept {why}")
+    return failures
+
+
 def run_cases() -> int:
-    failures = run(FIXTURE, "fixture config")
+    failures = run_home_state()
+    failures += run(FIXTURE, "fixture config")
     failures += run(FIXTURE, "fixture config — soft title tier", SOFT_TIER_CASES)
 
     # Second pass against the real config when one exists — catches a live

@@ -33,8 +33,12 @@ it again, open [Settings](#settings) and click **Use the quick setup
 instead**.
 
 **Why don't I see any jobs?**
-job-agent only searches the companies you add.
-1. Open [Settings](#settings) and go to **Sources**.
+job-agent only searches the companies you add. The top of **Sources** in
+[Settings](#settings) says what it's searching, for example "Searching 12
+companies on 3 job sites", and turns orange when nothing is.
+1. Open [Settings](#settings) and go to **Sources**. Each job site
+   (Greenhouse, Lever, Ashby and others) has an on/off switch. A site that's
+   on but has no companies searches nothing, and says so under its switch.
 2. Click **Find companies for me** (or paste a list of companies) under
    **Find companies hiring for your titles**, or look up one company with
    **Find a company's job board**.
@@ -45,6 +49,12 @@ job-agent only searches the companies you add.
 **How does it rank jobs?**
 A matching job title counts most, then location, then your keywords. Click
 any job to see why it got its score.
+
+**Why was a remote job left out?**
+Some remote jobs are open only in certain states, such as "Remote - OH;
+Remote - PA". Set **Your state** in [Settings](#settings) under **Location**
+and those jobs are kept when your state is listed. Without it, they're kept
+wherever they are.
 
 **The ranking looks wrong. How do I fix it?**
 1. Click a job and read **Why it matched**.

@@ -405,6 +405,8 @@ def _fetch_all():
                               "remoteok": True}}
         results = {label: (jobs, err) for label, jobs, err in sources.fetch_all(config)}
         only = [label for label, _, _ in sources.fetch_all(config, only="lever")]
+        config["sources"]["off"] = ["greenhouse"]  # switched off in Settings, boards kept
+        switched = [label for label, _, _ in sources.fetch_all(config)]
     finally:
         for name, fn in real.items():
             setattr(sources, name, fn)
@@ -416,6 +418,7 @@ def _fetch_all():
     assert [j["url"] for j in results["greenhouse:acme"][0]] == ["https://x.test/gh/1"]
     assert results["lever:globex"][1] is None
     assert only == ["lever:globex"], only
+    assert switched == ["lever:globex", "remoteok"], switched
     assert list(sources.fetch_all({"sources": {}})) == [], "no sources configured, nothing runs"
 
 if __name__ == "__main__":

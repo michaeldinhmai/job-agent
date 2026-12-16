@@ -327,6 +327,42 @@ def remote_label(city: str | None, state: str | None, country: str | None) -> st
     return f"Remote, {code}"
 
 
+US_STATES = sorted(ABBR.split("|"))
+
+
+def remote_states(location: str | None) -> set[str] | None:
+    """Where a remote posting can be worked from, as 2-letter state codes.
+
+    None: the posting doesn't say "remote", or says it only next to places
+    this can't place ("Remote - SF Bay Area"); callers keep their old rule.
+    Empty set: remote anywhere in the US ("Remote U.S.", "USA , Remote").
+    Otherwise the states named: "Remote - OK; Remote - TX" -> {"OK", "TX"},
+    "Remote, Texas, United States, AMER" -> {"TX"}, "Remote - Chicago" -> {"IL"}.
+    """
+    found, anywhere = set(), False
+    for seg in (location or "").split(";"):
+        if not re.search(r"\bremote\b", seg, re.I):
+            continue
+        rest = re.sub(r"\bremote\b", " ", seg, flags=re.I).strip(" -:,()/")
+        if not rest or _fold(rest).replace(".", "").strip() in _REMOTE_TOKENS:
+            anywhere = True
+            continue
+        # "Remote - TX", "Remote - NJ Metro", "Remote - D.C., USA": a leading
+        # state code, upper case only so "or"/"in"/"me" in prose don't count.
+        code = re.match(r"[A-Z.]{2,4}\b", rest)
+        if code and code.group().replace(".", "") in US_STATES:
+            found.add(code.group().replace(".", ""))
+            continue
+        _, state, country = parse_us_location(rest)
+        if state:
+            found.add(state)
+        elif country == "United States" and not any(_word(r, _fold(rest)) for r in US_REGIONS):
+            anywhere = True
+    if found:
+        return found
+    return set() if anywhere else None
+
+
 def _word(term: str, text: str) -> bool:
     return re.search(r"\b" + re.escape(term) + r"\b", text) is not None
 

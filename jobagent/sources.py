@@ -584,6 +584,11 @@ def _torre_description(client: httpx.Client, job_id: str) -> str:
 def fetch_all(config: dict, only: str | None = None):
     """Yield (source_label, jobs, error) for each configured source."""
     src = config.get("sources", {})
+    off = set(src.get("off") or [])  # job sites switched off in Settings keep their boards
+
+    def boards(ats):
+        return [] if ats in off else src.get(ats, [])
+
     plan: list[tuple[str, callable]] = []
 
     for feed in src.get("rss", []):
@@ -595,13 +600,13 @@ def fetch_all(config: dict, only: str | None = None):
                 ),
             )
         )
-    for board in src.get("greenhouse", []):
+    for board in boards("greenhouse"):
         plan.append((f"greenhouse:{board}", lambda c, b=board: fetch_greenhouse(c, b)))
-    for company in src.get("lever", []):
+    for company in boards("lever"):
         plan.append((f"lever:{company}", lambda c, x=company: fetch_lever(c, x)))
-    for board in src.get("ashby", []):
+    for board in boards("ashby"):
         plan.append((f"ashby:{board}", lambda c, b=board: fetch_ashby(c, b)))
-    for wd in src.get("workday", []):
+    for wd in boards("workday"):
         plan.append(
             (
                 f"workday:{wd['tenant']}",
@@ -618,15 +623,15 @@ def fetch_all(config: dict, only: str | None = None):
         )
     titles = config.get("titles", {})
     wanted = titles.get("include", []) + titles.get("include_needs_technical_signal", [])
-    for company in src.get("smartrecruiters", []):
+    for company in boards("smartrecruiters"):
         plan.append(
             (f"smartrecruiters:{company}", lambda c, x=company: fetch_smartrecruiters(c, x, wanted))
         )
-    for company in src.get("recruitee", []):
+    for company in boards("recruitee"):
         plan.append((f"recruitee:{company}", lambda c, x=company: fetch_recruitee(c, x)))
-    for company in src.get("workable", []):
+    for company in boards("workable"):
         plan.append((f"workable:{company}", lambda c, x=company: fetch_workable(c, x)))
-    for cm in src.get("comeet", []):
+    for cm in boards("comeet"):
         plan.append(
             (f"comeet:{cm['name']}",
              lambda c, m=cm: fetch_comeet(c, m["name"], m["uid"], m["token"]))

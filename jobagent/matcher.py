@@ -154,17 +154,23 @@ def score(job: dict, config: dict) -> tuple[int, str]:
     # clearly remote-eligible AND isn't clearly based in one of your
     # allowed cities. Runs after the US check above, so a non-US "remote"
     # claim never gets here in the first place when united_states_only is on.
-    local_cities = locations.get("local_cities")
-    if local_cities:
+    local_cities = locations.get("local_cities") or []
+    home_state = (locations.get("home_state") or "").upper() or None
+    if local_cities or home_state:
         raw_location = job.get("location")
         city, state, country = geo.parse_us_location(raw_location)
+        # Remote within named states ("Remote - OK; Remote - TX") is remote
+        # for people in those states; "Remote U.S." is remote for everyone.
+        remote_in = geo.remote_states(raw_location)
         # A posting that says "Hybrid" or "On-site" is not remote-eligible no
         # matter how its location parses: "Hybrid - US" yields no city and a US
         # country, which remote_label() would otherwise report as "Remote, US".
-        is_remote = (geo.remote_label(city, state, country) is not None
+        is_remote = ((remote_in is not None or geo.remote_label(city, state, country) is not None)
                      and not geo.says_onsite(raw_location))
         is_local = bool(city) and city.lower() in {c.lower() for c in local_cities}
-        if not is_remote and not is_local:
+        if is_remote and remote_in and home_state and home_state not in remote_in and not is_local:
+            return -1, f"remote only in {', '.join(sorted(remote_in))}, not {home_state}"
+        if local_cities and not is_remote and not is_local:
             return -1, f"not remote and not in {local_cities}: {job.get('location')!r}"
         if is_local:
             reasons.append(f"local city: {city}")
