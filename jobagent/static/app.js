@@ -1102,7 +1102,7 @@ function updateSourceStates() {
     document.querySelector(`.source-boards[data-for="${sw.dataset.input}"]`).classList.toggle("hidden", !sw.checked);
     state.classList.toggle("warn", sw.checked && !n);
     state.textContent = !sw.checked ? "Off: not searched." + (n ? ` Your ${n} saved compan${n === 1 ? "y stays" : "ies stay"} here.` : "")
-      : !n ? "On, but no companies yet, so nothing is searched. Add some below, or use the company finders above."
+      : !n ? "On, but no companies yet, so nothing is searched. Use Search all companies at the top of Sources, or add some below."
       : `On: searching ${n} compan${n === 1 ? "y" : "ies"}.`;
     if (sw.checked && n) { sites++; companies += n; }
   });
@@ -1112,7 +1112,7 @@ function updateSourceStates() {
   if (!sum) return;
   sum.classList.toggle("warn", !sites && !feedOn);
   sum.textContent = !sites && !feedOn
-    ? "Nothing is being searched: switch on a job site and add companies, or turn on the RemoteOK feed."
+    ? "Nothing is being searched yet. Start with Search all companies below, or add companies yourself."
     : `Searching ${companies} compan${companies === 1 ? "y" : "ies"} on ${sites} job site${sites === 1 ? "" : "s"}` +
       (feedOn ? ", plus the RemoteOK feed." : ".");
 }
@@ -1175,8 +1175,8 @@ async function loadSettings() {
     .forEach(el => el.addEventListener("input", updateSourceStates));
   updateSourceStates();
   loadSuggestions();
-  loadBoardFinder();
   loadDirectorySetting();
+  loadBoardFinder();
   loadTitleSuggester();
   loadResumeUpload();
   loadMailSettings();
@@ -1767,43 +1767,79 @@ function companyFinder(box, getSearch, onAdd) {
   }
 }
 
-// The company list: every company board job-agent knows on each job site.
-// Refreshing reads Common Crawl on a background thread; this polls for progress.
+// The company list card at the top of Sources: search every company job-agent
+// knows for the user's titles, and (smaller) update that list from Common Crawl.
+// Both run on a background thread; this polls for progress.
 function loadDirectorySetting() {
-  const legend = [...document.querySelectorAll("#settings-form legend")].find(l => l.textContent === "Sources");
-  if (!legend) return;
-  legend.parentElement.insertAdjacentHTML("beforeend", `
-    <div class="setting" id="directory-setting">
-      <label>Company list</label>
-      <small id="directory-status">Loading…</small>
-      <div class="mail-row"><button type="button" id="directory-sweep">Search all companies</button>
-        <button type="button" id="directory-refresh">Refresh company list</button></div>
-      <small><b>Search all companies</b> checks every company on the list for open jobs matching your
-        job titles, in any location, and saves the ones hiring, so your daily check covers them.
-        It takes a few minutes. <b>Refresh company list</b> reads a public web archive (Common Crawl)
-        for companies using each job site; it takes longer. You can keep using job-agent meanwhile.</small>
+  const summary = document.getElementById("sources-summary");
+  if (!summary) return;
+  summary.insertAdjacentHTML("afterend", `
+    <div class="company-list-card" id="directory-setting">
+      <h3>Find companies hiring for your job titles</h3>
+      <p id="directory-intro">job-agent comes with a list of companies that post their jobs on
+        Greenhouse, Lever, Ashby, SmartRecruiters, Workable and Recruitee.</p>
+      <p>Search them all for open jobs that match your job titles. Companies that are hiring
+        are added to the job sites below, and your daily check looks at them from then on.</p>
+      <div class="company-list-action">
+        <button type="button" class="primary" id="directory-sweep">Search all companies</button>
+        <span id="directory-sweep-status" class="hint"></span>
+      </div>
+      <details class="company-list-more">
+        <summary id="directory-status">About the company list</summary>
+        <p>The list is gathered from Common Crawl, a free public archive of the web. Updating it
+          finds companies that started using these job sites since. It takes about an hour;
+          you can keep using job-agent meanwhile.</p>
+        <button type="button" id="directory-refresh">Update company list</button>
+      </details>
     </div>`);
-  const status = document.getElementById("directory-status");
-  const button = document.getElementById("directory-refresh");
+  const $ = id => document.getElementById(id);
+  const titles = (settingsFields.find(f => f.path === "titles.include") || {}).value || [];
+  const day = iso => new Date(iso + "T12:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  let sweeping = false;
   const show = async () => {
-    if (!document.body.contains(status)) return;
+    if (!document.body.contains($("directory-setting"))) return;
     const d = await (await fetch("/api/directory")).json();
     const total = Object.values(d.counts).reduce((a, b) => a + b, 0);
-    const known = total ? `${total.toLocaleString()} companies (` + Object.entries(d.counts)
-      .filter(([, n]) => n).map(([ats, n]) => `${ats} ${n.toLocaleString()}`).join(", ") +
-      `), ${d.source === "refreshed" ? "refreshed" : "shipped with job-agent"} ${d.built}.` : "No company list yet.";
-    status.className = d.error ? "field-error" : "";
-    status.textContent = d.running ? `Refreshing: ${d.progress}` : d.error ? `Refresh failed: ${d.error} ${known}` : known;
-    button.disabled = d.running;
-    document.getElementById("directory-sweep").disabled = d.sweep.running;
-    if (d.running) setTimeout(show, 3000);
+    if (total) {
+      $("directory-intro").innerHTML = `job-agent comes with a list of <b>${total.toLocaleString()} companies</b> ` +
+        `that post their jobs on Greenhouse, Lever, Ashby, SmartRecruiters, Workable and Recruitee.`;
+      $("directory-sweep").textContent = `Search all ${total.toLocaleString()} companies`;
+    }
+    $("directory-status").textContent = d.running ? `Updating the company list: ${d.progress}`
+      : d.error ? `The company list update stopped: ${d.error}`
+      : `About the company list (${d.source === "refreshed" ? "updated" : "built"} ${d.built ? day(d.built) : "never"})`;
+    $("directory-refresh").disabled = d.running;
+
+    const sw = d.sweep, status = $("directory-sweep-status");
+    status.className = "hint";
+    if (!titles.length) {
+      status.textContent = "Add your job titles under Search above and save first.";
+    } else if (sw.running) {
+      status.textContent = `Searching: ${sw.progress}`;
+    } else if (sw.error) {
+      status.className = "field-error";
+      status.textContent = `The search stopped: ${sw.error}`;
+    } else if (sweeping && sw.result) {
+      status.textContent = `Done: ${sw.result.added.toLocaleString()} companies hiring for your titles were added below.`;
+      sweeping = false;
+      return loadSettings();  // the new companies are saved; show them in the fields
+    } else {
+      status.textContent = sw.last
+        ? `Last searched ${day(sw.last.date)}: ${sw.last.added.toLocaleString()} companies added. Takes 2 to 3 minutes.`
+        : "Takes 2 to 3 minutes. You can keep using job-agent meanwhile.";
+    }
+    $("directory-sweep").disabled = !titles.length || sw.running;
+    sweeping = sweeping || sw.running;
+    if (d.running || sw.running) setTimeout(show, 3000);
   };
-  document.getElementById("directory-sweep").addEventListener("click", async () => {
+  $("directory-sweep").addEventListener("click", async () => {
+    $("directory-sweep").disabled = true;
+    sweeping = true;
     await startSweep();
     show();
   });
-  button.addEventListener("click", async () => {
-    button.disabled = true;
+  $("directory-refresh").addEventListener("click", async () => {
+    $("directory-refresh").disabled = true;
     await fetch("/api/directory/refresh", { method: "POST" });
     show();
   });
@@ -1859,7 +1895,7 @@ async function loadSweepNote() {
 // Find a company's job board: the server probes the supported ATS APIs for
 // slugs derived from the name. "Add" appends the slug to that source's list.
 function loadBoardFinder() {
-  const sources = document.getElementById("sources-summary");
+  const sources = document.getElementById("directory-setting") || document.getElementById("sources-summary");
   if (!sources) return;
   sources.insertAdjacentHTML("afterend", `
     <div class="setting board-finder">
@@ -1900,8 +1936,8 @@ function loadBoardFinder() {
   const finder = document.querySelector(".board-finder");
   finder.insertAdjacentHTML("afterend", `
     <div class="setting">
-      <label>Find companies hiring for your titles</label>
-      <small>Suggests a wide range of companies, checks each one's job board, and ticks the ones with
+      <label>Check companies you have in mind</label>
+      <small>Paste company names, and job-agent checks each one's job board and ticks the ones with
         matching jobs right now. Companies under "Companies to hide" are never suggested.</small>
       <div id="settings-company-finder" class="company-finder"></div>
     </div>`);
