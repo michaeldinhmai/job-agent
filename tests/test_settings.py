@@ -77,12 +77,29 @@ def bad_input_is_rejected_and_nothing_written(tmp, client):
         {"config": {"keywords.boost": {"api": 1.5}}},
         {"config": {"titles.include": "not a list"}},
         {"profile": {"questions.require_sponsorship": "Maybe"}},
-        {"config": {"sources.workday": []}},  # not form-editable
+        {"config": {"sources.comeet": []}},  # not form-editable
         {"profile": {"../../etc": "x"}},
     ):
         r = client.put("/api/settings", json=payload)
         assert r.status_code == 400, (payload, r.get_json())
     assert not (tmp / "config.json").exists() and not (tmp / "profile.json").exists()
+
+
+@check
+@with_temp_settings
+def workday_sites_show_as_lines_and_keep_their_options(tmp, client):
+    client.put("/api/settings", json={"config": {"titles.include": ["analyst"]}, "profile": {}})
+    config = json.loads((tmp / "config.json").read_text(encoding="utf-8"))
+    config["sources"]["workday"] = [{"tenant": "contoso", "wd": 5, "site": "Careers", "search": "analyst"}]
+    (tmp / "config.json").write_text(json.dumps(config), encoding="utf-8")
+    values = {f["path"]: f["value"] for f in client.get("/api/settings").get_json()["fields"]}
+    assert values["sources.workday"] == ["contoso.wd5/Careers"]
+    r = client.put("/api/settings", json={"config": {"sources.workday": [
+        "contoso.wd5/Careers", "fabrikam.wd1/External"]}, "profile": {}})
+    assert r.status_code == 200, r.get_json()
+    saved = json.loads((tmp / "config.json").read_text(encoding="utf-8"))["sources"]["workday"]
+    assert saved == [{"tenant": "contoso", "wd": 5, "site": "Careers", "search": "analyst"},
+                     "fabrikam.wd1/External"], saved
 
 
 @check

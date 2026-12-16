@@ -47,6 +47,13 @@ def _subdomain(url: str) -> str:
     return (urlsplit(url).hostname or "").split(".")[0]
 
 
+def _icims(url: str) -> str:
+    """careers-acme.icims.com/jobs/... -> careers-acme; iCIMS's own hosts
+    (www, cdn, login...) never serve /jobs pages, so they drop out."""
+    parts = urlsplit(url)
+    return _subdomain(url) if parts.path.startswith("/jobs") else ""
+
+
 # job site -> (Common Crawl URL queries, how to read the board name off a URL)
 SITES = {
     "greenhouse": (["boards.greenhouse.io/*", "job-boards.greenhouse.io/*"], _greenhouse),
@@ -55,6 +62,7 @@ SITES = {
     "smartrecruiters": (["jobs.smartrecruiters.com/*"], _first_path),
     "workable": (["apply.workable.com/*"], _first_path),
     "recruitee": (["*.recruitee.com"], _subdomain),
+    "icims": (["*.icims.com"], _icims),
 }
 
 
@@ -115,7 +123,8 @@ def _urls(client: httpx.Client, crawl: str, query: str, on_page=lambda page, pag
         time.sleep(1)
 
 
-def refresh(out: Path | None = None, crawls: int = 2, progress=print) -> dict:
+def refresh(out: Path | None = None, crawls: int = 2, progress=print,
+            sites: list[str] | None = None) -> dict:
     """Rebuild the directory from the newest `crawls` Common Crawl crawls and
     write it to `out` (default: the user's data folder). Keeps what the
     previous list had, so a crawl that times out never shrinks it."""
@@ -134,6 +143,8 @@ def refresh(out: Path | None = None, crawls: int = 2, progress=print) -> dict:
             raise RuntimeError("Common Crawl's index didn't answer. Try again later.")
         for n, crawl in enumerate(ids, 1):
             for ats, (queries, _) in SITES.items():
+                if sites and ats not in sites:
+                    continue
                 for query in queries:
                     def on_page(page, pages, ats=ats):
                         progress(f"crawl {n} of {len(ids)}, {ats}: page {page} of {pages}, "
@@ -190,12 +201,20 @@ def sweep(config_path: Path | None = None, progress=print, workers: int = 8) -> 
         raise ValueError("Add the job titles you want first, then search all companies.")
     exclude = titles.get("exclude", [])
     src = config.get("sources", {})
-    saved = {(ats, s.lower()) for ats in sources.BOARD_PROBES for s in src.get(ats, [])}
-    todo = [(ats, slug) for ats, slugs in load()["boards"].items() if ats in sources.BOARD_PROBES
+    searchable = set(sources.BOARD_PROBES) | {"icims"}
+    saved = {(ats, s.lower()) for ats in searchable for s in src.get(ats, []) if isinstance(s, str)}
+    todo = [(ats, slug) for ats, slugs in load()["boards"].items() if ats in searchable
             for slug in slugs if (ats, slug.lower()) not in saved]
 
     def check(client, item):
         ats, slug = item
+        if ats == "icims":  # no job list to read, so search the first page per title
+            from itertools import islice
+            try:
+                return any(_hiring([j["title"] for j in islice(sources.icims_search(client, slug, t, 10.0), 20)],
+                                   include, exclude) for t in include)
+            except Exception:  # noqa: BLE001
+                return False
         url, _, job_titles = sources.BOARD_PROBES[ats]
         try:
             r = client.get(url.format(slug), timeout=10.0, follow_redirects=True)

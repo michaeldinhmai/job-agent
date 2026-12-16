@@ -1777,7 +1777,7 @@ function loadDirectorySetting() {
     <div class="company-list-card" id="directory-setting">
       <h3>Find companies hiring for your job titles</h3>
       <p id="directory-intro">job-agent comes with a list of companies that post their jobs on
-        Greenhouse, Lever, Ashby, SmartRecruiters, Workable and Recruitee.</p>
+        Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee and iCIMS.</p>
       <p>Search them all for open jobs that match your job titles. Companies that are hiring
         are added to the job sites below, and your daily check looks at them from then on.</p>
       <div class="company-list-action">
@@ -1802,7 +1802,7 @@ function loadDirectorySetting() {
     const total = Object.values(d.counts).reduce((a, b) => a + b, 0);
     if (total) {
       $("directory-intro").innerHTML = `job-agent comes with a list of <b>${total.toLocaleString()} companies</b> ` +
-        `that post their jobs on Greenhouse, Lever, Ashby, SmartRecruiters, Workable and Recruitee.`;
+        `that post their jobs on Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee and iCIMS.`;
       $("directory-sweep").textContent = `Search all ${total.toLocaleString()} companies`;
     }
     $("directory-status").textContent = d.running ? `Updating the company list: ${d.progress}`
@@ -1904,7 +1904,7 @@ function loadBoardFinder() {
         <input id="board-finder-input" type="text" placeholder="Company name, e.g. Acme Robotics">
         <button type="button" id="board-finder-btn">Find</button>
       </div>
-      <small>Checks Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee and Workable for a board with open jobs.</small>
+      <small>Checks Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee, Workable and iCIMS for a board with open jobs.</small>
       <div id="board-finder-results"></div>
     </div>`);
   const input = document.getElementById("board-finder-input");

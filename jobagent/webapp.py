@@ -23,7 +23,7 @@ from pathlib import Path
 
 from flask import Flask, Response, jsonify, request
 
-from . import cli, directory, facts, matcher
+from . import cli, directory, facts, matcher, sources
 from . import locations as geo
 from . import salary as sal
 from .db import BUNDLE, ENGAGED, ROOT, STATUSES, Database
@@ -142,6 +142,11 @@ SETTINGS_FIELDS = [
      "Subdomain from <slug>.recruitee.com", "Sources"),
     ("config", "sources.workable", "list", "Workable boards",
      "Slug from apply.workable.com/<slug>", "Sources"),
+    ("config", "sources.icims", "list", "iCIMS boards",
+     "Subdomain from <slug>.icims.com, e.g. careers-acme", "Sources"),
+    ("config", "sources.workday", "list", "Workday sites",
+     "From the careers page address: <company>.wd5.myworkdayjobs.com/<site> is written company.wd5/site",
+     "Sources"),
     ("config", "sources.off", "list", "Job sites turned off", "", "Sources"),
     ("config", "sources.remoteok", "bool", "Include RemoteOK feed",
      "Broad feed: more listings, more noise.", "Sources"),
@@ -253,13 +258,29 @@ def _write_json_atomic(path: Path, data: dict) -> None:
     tmp.replace(path)
 
 
+def _shown(path: str, value):
+    """Workday sites can be config objects; Settings shows each as one line."""
+    if path == "sources.workday" and isinstance(value, list):
+        return [v if isinstance(v, str) else sources.workday_line(v)
+                for v in value if sources.workday_board(v)]
+    return value
+
+
+def _keep_workday_objects(old, lines: list[str]) -> list:
+    """Saving Settings writes lines; keep a config object (with its own search
+    or page limit) for any line that still names it."""
+    objects = {sources.workday_line(v).lower(): v for v in old or []
+               if isinstance(v, dict) and sources.workday_board(v)}
+    return [objects.get(line.lower(), line) for line in lines]
+
+
 @app.get("/api/settings")
 def api_settings_get():
     files = {w: _load_settings_file(w) for w in ("config", "profile")}
     return jsonify({
         "configured": all(exists for _, exists in files.values()),
         "fields": [{"file": f, "path": p, "type": t, "label": label, "help": help_,
-                    "section": section, "value": _get_path(files[f][0], p)}
+                    "section": section, "value": _shown(p, _get_path(files[f][0], p))}
                    for f, p, t, label, help_, section in SETTINGS_FIELDS],
     })
 
@@ -291,6 +312,8 @@ def api_settings_put():
             continue
         data, _ = _load_settings_file(which)
         for path, value in values.items():
+            if which == "config" and path == "sources.workday":
+                value = _keep_workday_objects(_get_path(data, path), value)
             _set_path(data, path, value)
         _write_json_atomic(_settings_paths()[which], data)
 
