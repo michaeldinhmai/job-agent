@@ -218,5 +218,26 @@ def add_companies(boards: list[dict]) -> dict:
     return {"added": added}
 
 
+@mcp.tool(annotations=FETCH)
+def company_list(refresh: bool = False) -> dict:
+    """How many companies job-agent knows on each job site, and when that list
+    was built. refresh=True rebuilds it from Common Crawl in the background
+    (tens of minutes); call again without refresh to see progress."""
+    if refresh:
+        _api("POST", "/api/directory/refresh")
+    return _api("GET", "/api/directory")
+
+
+@mcp.tool(annotations=FETCH)
+def search_all_companies(start: bool = False) -> dict:
+    """Check every company on the company list for open jobs matching the
+    user's job titles, and save the ones that have any, so daily scans cover
+    them. start=True begins it in the background (a few minutes); call
+    again without start to see progress and the result under "sweep"."""
+    if start:
+        _api("POST", "/api/directory/sweep")
+    return _api("GET", "/api/directory")
+
+
 def main() -> None:
     mcp.run("stdio")

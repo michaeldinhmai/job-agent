@@ -169,6 +169,15 @@ def _smartrecruiters():
     # The description lives only on the detail endpoint.
     assert any(r["description"] for r in rows), "detail fetch produced no description"
 
+    # With the user's titles, only matching jobs cost a detail request.
+    requested.clear()
+    rows = list(sources.fetch_smartrecruiters(c, "AutomationAnywhere1", ["Account Executive"]))
+    details = [u for u in requested if "/postings/" in u]
+    assert len(details) == 1, f"one matching title, {len(details)} detail requests"
+    assert [r["title"] for r in rows if r["description"]] == [
+        "Strategic Account Manager/Senior Account Executive - Seattle  (4120)"]
+    assert len(rows) == 4, "non-matching jobs are still listed, just without a description"
+
 
 @check("recruitee: skips unpublished offers and labels remote ones")
 def _recruitee():
