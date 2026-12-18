@@ -12,7 +12,7 @@ playwright>=1.65.3
 
 # Optional AI summary / resume match (Claude or OpenAI, your own API key).
 anthropic>=2.19.0
-openai>=3.66.0
+openai>=3.69.1
 # Keeps the AI API key in the OS credential store, not in a file.
 keyring>=25.7.0
 
