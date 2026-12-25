@@ -17,4 +17,4 @@ openai>=3.66.0
 keyring>=25.7.0
 
 # Lets Claude Desktop, Claude Code and other MCP apps use your job search (optional).
-mcp>=2.3.0
+mcp>=2.4.0
