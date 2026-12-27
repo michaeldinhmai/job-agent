@@ -63,7 +63,7 @@ jobs:
 
       - name: Keep the installer as an artifact
         if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: job-agent-setup
           path: dist/job-agent-setup.exe
